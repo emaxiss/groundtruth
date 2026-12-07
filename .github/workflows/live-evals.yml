@@ -187,7 +187,7 @@ jobs:
           [ -f "$RUNNER_TEMP/baseline.txt" ] || exit 0
           mkdir -p "$RUNNER_TEMP/baseline"
           while read -r name; do
-            mv "evals/results/$name" "$RUNNER_TEMP/baseline/"
+            mv -f "evals/results/$name" "$RUNNER_TEMP/baseline/" || true
           done < "$RUNNER_TEMP/baseline.txt"
 
       - name: Summarise
