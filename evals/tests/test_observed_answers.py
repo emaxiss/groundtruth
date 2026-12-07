@@ -12,10 +12,10 @@ import re
 
 import pytest
 
-from harness.dataset import load_cases
+from harness.dataset import HELDOUT, load_cases
 from harness.text import normalize
 
-EXPECTED = {c.id: c.expected for c in load_cases()}
+EXPECTED = {c.id: c.expected for c in [*load_cases(), *load_cases(HELDOUT)]}
 
 OBSERVED = [
     (

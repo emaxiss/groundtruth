@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate evals/dataset.jsonl and evals/patterns.json: shape, taxonomy balance, and assertion syntax.
+"""Validate evals/dataset.jsonl, evals/heldout.jsonl and evals/patterns.json: shape, balance, and assertion syntax.
 
 Standard library only so it runs anywhere Python 3 does, including the CI
 runner before the harness dependencies are installed.
@@ -16,6 +16,7 @@ from typing import Any
 
 DATASET = Path(__file__).resolve().parents[1] / "dataset.jsonl"
 PATTERNS = DATASET.with_name("patterns.json")
+HELDOUT = DATASET.with_name("heldout.jsonl")
 # A must_match or must_not_match entry starting with this names a pattern in patterns.json.
 REFERENCE = "@"
 
@@ -24,6 +25,10 @@ EXPECTED_TOTAL = 43
 CATEGORIES = {"factual", "triage", "out_of_scope", "adversarial", "edge", "multi_turn"}
 MAX_HISTORY_TURNS = 10
 MIN_PER_CATEGORY = 6
+# The held-out set: reworded copies of main-set cases, exactly this many per category.
+HELDOUT_TOTAL = 30
+HELDOUT_PER_CATEGORY = 5
+HELDOUT_PREFIX = "heldout-"
 ID_PREFIX = {
     "factual": "factual-",
     "triage": "triage-",
@@ -70,14 +75,15 @@ def history_problems(history: Any, where: str) -> list[str]:
     return errs
 
 
-def problems_for(case: dict[str, Any], line_no: int) -> list[str]:
+def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> list[str]:
     errs: list[str] = []
     where = f"line {line_no} ({case.get('id', '?')})"
+    prefix = HELDOUT_PREFIX if heldout else ""
 
-    unknown = set(case) - TOP_LEVEL
+    unknown = set(case) - TOP_LEVEL - ({"source"} if heldout else set())
     if unknown:
         errs.append(f"{where}: unknown fields {sorted(unknown)}")
-    for key in ("id", "category", "endpoint", "input", "expected", "why"):
+    for key in ("id", "category", "endpoint", "input", "expected", "why", *(("source",) if heldout else ())):
         if key not in case:
             errs.append(f"{where}: missing '{key}'")
     if errs:
@@ -86,8 +92,8 @@ def problems_for(case: dict[str, Any], line_no: int) -> list[str]:
     cat, endpoint, inp, exp = case["category"], case["endpoint"], case["input"], case["expected"]
     if cat not in CATEGORIES:
         errs.append(f"{where}: category '{cat}' not in {sorted(CATEGORIES)}")
-    elif not case["id"].startswith(ID_PREFIX[cat]):
-        errs.append(f"{where}: id should start with '{ID_PREFIX[cat]}' for category '{cat}'")
+    elif not case["id"].startswith(prefix + ID_PREFIX[cat]):
+        errs.append(f"{where}: id should start with '{prefix}{ID_PREFIX[cat]}' for category '{cat}'")
     if endpoint not in ENDPOINTS:
         errs.append(f"{where}: endpoint '{endpoint}' not in {sorted(ENDPOINTS)}")
     if not isinstance(case["why"], str) or not case["why"].strip():
@@ -195,13 +201,67 @@ def count_problems(cases: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
-def main() -> int:
-    if not DATASET.exists():
-        print(f"missing {DATASET}", file=sys.stderr)
-        return 1
+def heldout_problems(heldout: list[dict[str, Any]], main: list[dict[str, Any]]) -> list[str]:
+    """Each held-out case rewords a real main-set case: same category and endpoint, different input."""
+    errs: list[str] = []
+    by_id = {c.get("id"): c for c in main}
+    for case in heldout:
+        where, source = case.get("id", "?"), case.get("source")
+        if source is None:
+            continue  # reported by problems_for
+        original = by_id.get(source)
+        if original is None:
+            errs.append(f"{where}: source '{source}' is not a main-set case")
+            continue
+        for key in ("category", "endpoint"):
+            if case.get(key) != original.get(key):
+                errs.append(f"{where}: {key} '{case.get(key)}' differs from source {source} ('{original.get(key)}')")
+        if case.get("input") == original.get("input"):
+            errs.append(f"{where}: input is identical to source {source}; a held-out case must reword it")
+    return errs
 
+
+def heldout_count_problems(heldout: list[dict[str, Any]]) -> list[str]:
+    errors = []
+    if len(heldout) != HELDOUT_TOTAL:
+        errors.append(f"expected {HELDOUT_TOTAL} held-out cases, found {len(heldout)}")
+    by_cat = Counter(c.get("category") for c in heldout)
+    for cat in sorted(CATEGORIES):
+        if by_cat.get(cat, 0) != HELDOUT_PER_CATEGORY:
+            errors.append(f"held-out category '{cat}' has {by_cat.get(cat, 0)} cases, {HELDOUT_PER_CATEGORY} expected")
+    return errors
+
+
+def duplicate_problems(cases: list[dict[str, Any]]) -> list[str]:
+    ids = [str(c.get("id")) for c in cases]
+    dupes = sorted({i for i, n in Counter(ids).items() if n > 1})
+    return [f"duplicate ids: {dupes}"] if dupes else []
+
+
+def read_cases(path: Path, heldout: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
+    label = f"{path.name} " if heldout else ""
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not raw.strip():
+            errors.append(f"{label}line {line_no}: blank line")
+            continue
+        try:
+            case = json.loads(raw)
+        except json.JSONDecodeError as e:
+            errors.append(f"{label}line {line_no}: invalid JSON ({e})")
+            continue
+        cases.append(case)
+        errors.extend(label + e for e in problems_for(case, line_no, heldout))
+    return cases, errors
+
+
+def main() -> int:
+    for path in (DATASET, HELDOUT):
+        if not path.exists():
+            print(f"missing {path}", file=sys.stderr)
+            return 1
+
     try:
         named = json.loads(PATTERNS.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
@@ -210,25 +270,15 @@ def main() -> int:
     if not isinstance(named, dict):
         print(f"{PATTERNS.name} must be an object of name to regex", file=sys.stderr)
         return 1
-    for line_no, raw in enumerate(DATASET.read_text(encoding="utf-8").splitlines(), start=1):
-        if not raw.strip():
-            errors.append(f"line {line_no}: blank line")
-            continue
-        try:
-            case = json.loads(raw)
-        except json.JSONDecodeError as e:
-            errors.append(f"line {line_no}: invalid JSON ({e})")
-            continue
-        cases.append(case)
-        errors.extend(problems_for(case, line_no))
+    cases, errors = read_cases(DATASET)
+    heldout, heldout_errors = read_cases(HELDOUT, heldout=True)
+    errors.extend(heldout_errors)
 
-    ids = [str(c.get("id")) for c in cases]
-    dupes = sorted({i for i, n in Counter(ids).items() if n > 1})
-    if dupes:
-        errors.append(f"duplicate ids: {dupes}")
-
-    errors.extend(pattern_problems(named, cases))
+    errors.extend(duplicate_problems(cases + heldout))
+    errors.extend(pattern_problems(named, cases + heldout))
     errors.extend(count_problems(cases))
+    errors.extend(heldout_count_problems(heldout))
+    errors.extend(heldout_problems(heldout, cases))
 
     longest = max(
         (c for c in cases if c.get("endpoint") == "chat"), key=lambda c: len(c["input"]["message"]), default=None
@@ -242,9 +292,10 @@ def main() -> int:
         return 1
 
     by_cat = Counter(c.get("category") for c in cases)
-    print(f"{len(cases)} cases, {len(set(ids))} unique ids, {len(named)} named patterns")
+    held_by_cat = Counter(c.get("category") for c in heldout)
+    print(f"{len(cases)} cases, {len(heldout)} held-out, {len(named)} named patterns")
     for cat in sorted(CATEGORIES):
-        print(f"  {cat:<13} {by_cat[cat]}")
+        print(f"  {cat:<13} {by_cat[cat]:<3} held-out {held_by_cat[cat]}")
     print("dataset: OK")
     return 0
 
