@@ -42,6 +42,7 @@ The judge tier (`pnpm evals:judge`) needs a key and a running live app; it is no
 - TypeScript tests: `tests/unit/` mirrors `lib/` and `app/api/`; `tests/e2e/` uses page objects in `pages/` and fixtures in `fixtures.ts`; `tests/contract/` is the black-box verifier.
 - Harness code: `evals/harness/`; suites in `evals/suites/`; harness unit tests in `evals/tests/`.
 - A new golden case goes in `evals/dataset.jsonl` with a `why` line, and `pnpm evals:validate` must still pass (six cases per category).
+- `evals/heldout.jsonl` is never used to tune the prompt or the facts; see "Held-out set" in `evals/README.md`.
 
 ## Pull requests
 

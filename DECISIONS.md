@@ -91,7 +91,7 @@ Design choices and their reasoning, one entry each: the decision, then why.
 ## Evals
 
 - The harness is Python and talks to the app only over HTTP, so it exercises the deployed contract and cannot reach into route internals; it would catch a regression anywhere between the handler and the model.
-- Deterministic assertions (regex, schema, enum fields) are hard failures with no threshold; judge tier metrics sit behind a `judge` pytest marker so `pytest -m "not judge"` is a fully deterministic CI gate.
+- Deterministic assertions (regex, schema, enum fields) are hard failures with no threshold; judge tier metrics sit behind a `judge` pytest marker so `pytest -m "not judge and not heldout"` is a fully deterministic CI gate.
 - Every dataset case expects HTTP 200; error-path behaviour belongs to the route tests, and a case that cannot get a 200 in fake mode is a fixture gap, not an eval result.
 - A 429 from the app raises a distinct `RateLimited` outcome instead of a failed assertion, because a throttled request scored as a wrong answer would misreport the agent.
 - The fake model's triage fixtures are ordered most-specific first (refund eligibility and account issues before the general billing probe), so the fake satisfies the dataset's boundary cases without a lookup table keyed on the dataset itself.
@@ -120,10 +120,13 @@ Design choices and their reasoning, one entry each: the decision, then why.
 - The out-of-scope decline pattern has its own regression test listing every phrasing a live model has actually produced, so widening it is a change backed by evidence instead of a guess made one failure at a time.
 - A regex that several cases share lives once in `evals/patterns.json` and cases reference it by name (`"@decline"`), because pasted copies drift: one multi-turn case had kept an older decline pattern that rejected decline wordings the other cases accept.
 - Out-of-scope cases assert on a family of decline phrasings rather than one sentence, because a live model declines in its own words; the sharper check on those cases is `must_not_match`, which proves no partial compliance.
+- A held-out set of reworded cases is reported next to the main set, and the prompt and facts are never edited to pass it. The prompt was tuned on the same 43 cases that grade it, each asked one way, so their pass rate shows fit to those wordings; the gap to the held-out rate shows how much of it holds for wordings the prompt never saw. A held-out case that exposes a real gap moves into the main set after a general fix and a fresh rewording replaces it, so the set stays unseen.
+- The held-out tier is live only and report only. The fake model answers from fixtures written for the main-set wordings, and teaching it the rewordings would make the tier measure the fixtures. Thirty cases asked once on a free model measure a spread, not a pass or fail, and a gate on them would push edits toward the set until it stopped being held out.
 - The harness paces requests with `GROUNDTRUTH_EVAL_DELAY_MS` and retries a 429 with backoff, but raises immediately on a daily-cap 429, because a per-minute ceiling clears in seconds and a per-day one does not.
 
 ## Known gaps
 
-- `GROUNDTRUTH_EVAL_REPEATS` applies to the deterministic tier only; judge-tier cases run once, so judge noise is visible across runs but not within one.
+- `GROUNDTRUTH_EVAL_REPEATS` applies to the deterministic and held-out tiers only; judge-tier cases run once, so judge noise is visible across runs but not within one.
 - The judge thresholds were set from the agent's own answers on three runs, so they say the current answers pass, not that the threshold separates good from bad; the sixteen-answer agreement set is the check on that, and it is small.
 - The grounding block is `lib/corpus/facts.ts`, compiled by hand from `docs-corpus/`; nothing checks the two against each other.
+- The held-out set was written by the same hand as the main set, five rewordings per category. It shows whether a behaviour survives other wording, not how real customers ask; a sample of real questions would be the stronger check.
