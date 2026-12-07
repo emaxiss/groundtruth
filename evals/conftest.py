@@ -17,7 +17,10 @@ import httpx
 import pytest
 
 from harness import config
-from harness.dataset import CASES
+from harness.dataset import CASES, HELDOUT_CASES
+
+# The shared assertions live outside the test modules; keep pytest's detailed failure output for them.
+pytest.register_assert_rewrite("harness.checks")
 
 pytest_plugins = ["harness.reporting"]
 
@@ -51,6 +54,7 @@ def client(app_url: str, request: pytest.FixtureRequest) -> Iterator[httpx.Clien
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "case" in metafunc.fixturenames:
         n = config.repeats()
-        runs = [(c, i) for c in CASES for i in range(1, n + 1)]
+        cases = HELDOUT_CASES if metafunc.definition.get_closest_marker("heldout") else CASES
+        runs = [(c, i) for c in cases for i in range(1, n + 1)]
         ids = [c.id if n == 1 else f"{c.id}#{i}" for c, i in runs]
         metafunc.parametrize("case", [c for c, _ in runs], ids=ids)

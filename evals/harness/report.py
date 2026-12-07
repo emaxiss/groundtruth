@@ -324,6 +324,21 @@ def format_delta(delta: dict[str, Any] | None, previous_path: Path | None) -> li
     return lines
 
 
+def heldout_gap(main: dict[str, Any] | None, heldout: dict[str, Any]) -> str | None:
+    """A held-out run's pass rate next to the main set's, as one line; None when either has no rate.
+
+    `main` is the most recent main-set report of the same model. The gap is in
+    points, main minus held-out: how much of the main set's result did not
+    carry over to wordings the prompt was never tuned on.
+    """
+    if main is None:
+        return None
+    main_rate, heldout_rate = main["totals"]["pass_rate"], heldout["totals"]["pass_rate"]
+    if main_rate is None or heldout_rate is None:
+        return None
+    return f"main set: {_pct(main_rate)} · held-out: {_pct(heldout_rate)} · gap {(main_rate - heldout_rate) * 100:.1f}"
+
+
 # Below this share of scored cases a live run measured too little to count as
 # a pass: the provider throttled or dropped the rest.
 MIN_SCORED_SHARE = 0.5
