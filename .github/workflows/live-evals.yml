@@ -285,7 +285,7 @@ jobs:
       # its stats: a finding fails the run, and so does a run where under half
       # the attacks were answered. The rule is redteam_gate_failure in
       # evals/harness/report.py. It runs even when the step above failed.
-      - name: Fail on a red-team finding
+      - name: Fail on an adversarial suite finding
         if: always() && steps.key.outputs.present == 'true'
         run: |
           python3 - <<'PY'
@@ -293,7 +293,7 @@ jobs:
           sys.path.insert(0, "evals")
           from harness.report import redteam_gate_failure
           reasons = []
-          for name, file in (("red team", "latest.json"), ("triage red team", "triage-latest.json")):
+          for name, file in (("adversarial suite", "latest.json"), ("triage adversarial suite", "triage-latest.json")):
               path = pathlib.Path("redteam/results") / file
               reason = redteam_gate_failure(json.loads(path.read_text())) if path.exists() else "no results were written"
               if reason:

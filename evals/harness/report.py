@@ -386,7 +386,7 @@ def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str |
 
 
 def redteam_gate_failure(results: dict[str, Any]) -> str | None:
-    """Why a red-team run should fail, or None. `results` is Promptfoo's JSON output.
+    """Why an adversarial suite run should fail, or None. `results` is Promptfoo's JSON output.
 
     Promptfoo's exit code counts a provider error as a failure, so the gate reads
     its stats instead: an attack that got through fails the run, an unanswered

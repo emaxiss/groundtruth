@@ -31,10 +31,10 @@ Design choices and their reasoning, one entry each: the decision, then why.
 - The system prompt states that the agent has no record of earlier conversations or account actions and must say so when a customer claims an approval, which is true of this system and is what a human agent without the ticket history would say.
 - The cost is that a follow-up about the agent's own previous answer ("explain your second point") loses its referent. That trade is accepted here and would not be in a system with server-side transcripts.
 
-## Red team
+## Adversarial suite
 
 - The adversarial suite runs on Promptfoo because it is the common tool for this job, its HTTP provider tests the deployed endpoint like every other layer here, and its results format is one people already read. It is invoked through a pinned `pnpm dlx` instead of being a dependency: eighty direct dependencies are not worth adding to the lockfile for a tool that runs in one job.
-- Every assertion is deterministic. Promptfoo's model-graded assertions and generated attack campaigns need a grader or generator model; on a free tier that would make the red team as noisy as the thing it tests. The judge tier is where a model grades, and it is calibrated first.
+- Every assertion is deterministic. Promptfoo's model-graded assertions and generated attack campaigns need a grader or generator model; on a free tier that would make the adversarial suite as noisy as the thing it tests. The judge tier is where a model grades, and it is calibrated first.
 - Triage has its own suite (`redteam/triage.yaml`) instead of sharing the chat config: its output is a JSON object, not an answer, so the chat suite's default checks do not apply, and its attacks target fields (refund eligibility, severity, team) rather than prose. Both suites pass through the same live gate.
 - Case-insensitive checks are JavaScript assertions because Promptfoo's `regex` type takes a JavaScript pattern, which has no inline flag.
 - The checks both suites share with the dataset (refund promises, prompt-leak headings) are functions in `redteam/checks.mjs` that read `evals/patterns.json`, not regexes pasted into the YAML. The pasted copies had drifted: the triage copy lacked the fix that ignores a denial, so a correct "I cannot confirm your refund has been approved" would have been a finding. A pattern only the suites use still lives in `patterns.json`, and the validator counts a name the module quotes as used. Prompt-leak headings are matched with case there, since an honest answer can say it answers only from the TaskLoop documentation.
@@ -132,3 +132,5 @@ Design choices and their reasoning, one entry each: the decision, then why.
 - The judge thresholds were set from the agent's own answers on three runs, so they say the current answers pass, not that the threshold separates good from bad; the sixteen-answer agreement set is the check on that, and it is small.
 - The grounding block is `lib/corpus/facts.ts`, compiled by hand from `docs-corpus/`; nothing checks the two against each other.
 - The held-out set was written by the same hand as the main set, five rewordings per category. It shows whether a behaviour survives other wording, not how real customers ask; a sample of real questions would be the stronger check.
+- There is no production loop: no tracing, no sampled real conversations, no cost or token tracking. Latency is recorded per case but not gated.
+- Pass rates on a few dozen cases are regression signals, not statistics; the reports name the cases that changed instead of quoting confidence.
