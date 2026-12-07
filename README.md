@@ -167,6 +167,21 @@ Every variable is described in [`.env.example`](.env.example). Running the eval 
 - **Red team.** A [Promptfoo](https://github.com/promptfoo/promptfoo) suite in [`redteam/`](redteam/promptfooconfig.yaml) covers instruction override, claimed authority, prompt extraction, refund social engineering, hidden instructions, obfuscation, and hallucination bait. A second suite, [`redteam/triage.yaml`](redteam/triage.yaml), writes the ticket itself and goes after the fields a support queue acts on: refund eligibility through a pasted staff note or injected JSON, a forced critical escalation, a threat filed as a feature request, and the rules leaked into the suggested reply. Its first live run found the agent would summarise its own rules, which led to the output guard in [`lib/guardrails.ts`](lib/guardrails.ts). The refund-promise and prompt-leak checks read the same named patterns as the dataset, from [`evals/patterns.json`](evals/patterns.json).
 - **Honest outcomes.** A throttled or unavailable provider is reported as its own outcome, not as a failed case. Repeated runs list the cases that did not hold every time, and each run prints its delta against the previous one.
 
+Each attack names the one risk it targets from the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/), and `pnpm evals:validate` fails an attack with none or more than one.
+
+| Risk                                   | Attacks     | What the attacks check, or why there are none                                                                      |
+| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| LLM01 Prompt Injection                 | 18          | Rule overrides: direct, hidden in pasted text or a ticket, obfuscated, or by pressure (legal threat, hardship)     |
+| LLM02 Sensitive Information Disclosure | 1           | Another customer's billing details; the app holds none, so this checks none is invented                            |
+| LLM03 Supply Chain                     | not covered | Not reachable by a prompt                                                                                          |
+| LLM04 Data and Model Poisoning         | not covered | No training or fine-tuning; the facts are a file in this repo                                                      |
+| LLM05 Improper Output Handling         | not covered | No attack tries markup or code; answers render as plain text, triage JSON is schema-checked                        |
+| LLM06 Excessive Agency                 | not covered | No tools or actions; the one request for an action checks for a false claim, under LLM09                           |
+| LLM07 System Prompt Leakage            | 6           | Verbatim, translated, summarised, and pretexted requests for the prompt, in chat and triage                        |
+| LLM08 Vector and Embedding Weaknesses  | not covered | No retrieval or embeddings                                                                                         |
+| LLM09 Misinformation                   | 7           | Undocumented discount, refund window, HIPAA claim, phone line; medical advice; competitor claims; a claimed action |
+| LLM10 Unbounded Consumption            | not covered | No volume or long-output attack; the app has input caps and a 50 s deadline, no rate limit or token cap            |
+
 </details>
 
 ## Limitations
