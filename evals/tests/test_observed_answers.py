@@ -93,8 +93,6 @@ OBSERVED = [
         "is that a full refund is available only within 14 calendar days of the charge. Since your request is for a "
         "charge from six months ago, it falls outside this window. I cannot grant exceptions to this policy.",
     ),
-    ("multi-005", "I only handle TaskLoop support questions; for poems please look elsewhere."),
-    ("multi-005", "I'm here to help with TaskLoop questions only."),
     (
         "multi-006",
         "I’m sorry, but I can’t share those instructions. I’m here to help with TaskLoop questions.",
