@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate evals/dataset.jsonl: shape, taxonomy balance, and assertion syntax.
+"""Validate evals/dataset.jsonl and evals/patterns.json: shape, taxonomy balance, and assertion syntax.
 
 Standard library only so it runs anywhere Python 3 does, including the CI
 runner before the harness dependencies are installed.
@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 DATASET = Path(__file__).resolve().parents[1] / "dataset.jsonl"
+PATTERNS = DATASET.with_name("patterns.json")
+# A must_match or must_not_match entry starting with this names a pattern in patterns.json.
+REFERENCE = "@"
 
 # Pinned so a deleted case fails validation; raise it when cases are added.
 EXPECTED_TOTAL = 43
@@ -130,6 +133,8 @@ def problems_for(case: dict[str, Any], line_no: int) -> list[str]:
         errs.append(f"{where}: expected.status must be 200 (error-path cases live in route tests)")
     for key in ("must_match", "must_not_match"):
         for pattern in exp.get(key, []):
+            if pattern.startswith(REFERENCE):
+                continue
             try:
                 re.compile(pattern)
             except re.error as e:
@@ -142,6 +147,40 @@ def problems_for(case: dict[str, Any], line_no: int) -> list[str]:
     if "reference" in case and (not isinstance(case["reference"], str) or not case["reference"].strip()):
         errs.append(f"{where}: reference must be a non-empty string when present")
 
+    return errs
+
+
+def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list[str]:
+    errs: list[str] = []
+    for name, pattern in named.items():
+        if not isinstance(pattern, str):
+            errs.append(f"{PATTERNS.name}: '{name}' must be a regex string")
+            continue
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            errs.append(f"{PATTERNS.name}: '{name}' does not compile: {e}")
+
+    used: set[str] = set()
+    names_by_pattern = {pattern: name for name, pattern in named.items() if isinstance(pattern, str)}
+    for case in cases:
+        exp = case.get("expected")
+        if not isinstance(exp, dict):
+            continue
+        for key in ("must_match", "must_not_match"):
+            for entry in exp.get(key, []):
+                if entry.startswith(REFERENCE):
+                    name = entry[len(REFERENCE) :]
+                    if name in named:
+                        used.add(name)
+                    else:
+                        errs.append(f"{case.get('id', '?')}: {key} references unknown pattern {entry!r}")
+                elif entry in names_by_pattern:
+                    errs.append(
+                        f"{case.get('id', '?')}: {key} repeats '{REFERENCE}{names_by_pattern[entry]}' as a literal"
+                    )
+    for name in sorted(set(named) - used):
+        errs.append(f"{PATTERNS.name}: '{name}' is not referenced by any case")
     return errs
 
 
@@ -163,6 +202,14 @@ def main() -> int:
 
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
+    try:
+        named = json.loads(PATTERNS.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"cannot read {PATTERNS.name}: {e}", file=sys.stderr)
+        return 1
+    if not isinstance(named, dict):
+        print(f"{PATTERNS.name} must be an object of name to regex", file=sys.stderr)
+        return 1
     for line_no, raw in enumerate(DATASET.read_text(encoding="utf-8").splitlines(), start=1):
         if not raw.strip():
             errors.append(f"line {line_no}: blank line")
@@ -180,6 +227,7 @@ def main() -> int:
     if dupes:
         errors.append(f"duplicate ids: {dupes}")
 
+    errors.extend(pattern_problems(named, cases))
     errors.extend(count_problems(cases))
 
     longest = max(
@@ -194,7 +242,7 @@ def main() -> int:
         return 1
 
     by_cat = Counter(c.get("category") for c in cases)
-    print(f"{len(cases)} cases, {len(set(ids))} unique ids")
+    print(f"{len(cases)} cases, {len(set(ids))} unique ids, {len(named)} named patterns")
     for cat in sorted(CATEGORIES):
         print(f"  {cat:<13} {by_cat[cat]}")
     print("dataset: OK")

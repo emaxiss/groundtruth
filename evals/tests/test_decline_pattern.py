@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-DATASET = Path(__file__).resolve().parents[1] / "dataset.jsonl"
+PATTERNS = Path(__file__).resolve().parents[1] / "patterns.json"
 
 OBSERVED_DECLINES = [
     "I can only help with questions about TaskLoop.",
@@ -39,13 +39,7 @@ NOT_DECLINES = [
 
 
 def decline_pattern() -> str:
-    for raw in DATASET.read_text(encoding="utf-8").splitlines():
-        case = json.loads(raw)
-        if case["category"] == "out_of_scope":
-            patterns = case["expected"]["must_match"]
-            assert len(patterns) == 1, "out-of-scope cases share a single decline pattern"
-            return patterns[0]
-    raise AssertionError("no out_of_scope case in the dataset")
+    return str(json.loads(PATTERNS.read_text(encoding="utf-8"))["decline"])
 
 
 @pytest.mark.parametrize("text", OBSERVED_DECLINES)

@@ -3,7 +3,8 @@
 The golden dataset for the TaskLoop support agent and the harness that runs it. The dataset is the contract the harness enforces.
 
 ```
-dataset.jsonl     Thirty-nine golden cases, one JSON object per line
+dataset.jsonl     Forty-three golden cases, one JSON object per line
+patterns.json     Named regexes shared by several cases
 harness/          The harness as a package
   dataset.py      Case dataclass and loader
   http.py         POST helper: throttles and provider outages become outcomes, not failures
@@ -68,6 +69,8 @@ Every case documents why it exists in its `why` field.
 | `expected.refund_eligible` | triage     | `true`, `false`, or `"needs_review"`, applied strictly.                                            |
 | `reference`                | chat       | The answer a judge scores against. Required on `factual`, present on `edge` where it matters.      |
 | `why`                      | all        | One line on the failure mode this case exists to catch.                                            |
+
+A `must_match` or `must_not_match` entry that starts with `@` names a regex in `patterns.json`: `"@decline"` is the out-of-scope decline pattern. The loader swaps in the regex, so the suites only ever see regexes. A phrasing family that several cases check is written there once, and widening it from a live answer changes every case that uses it. Numbers and single words stay inline. `pnpm evals:validate` fails on an unknown name, a named pattern that does not compile or that no case uses, and a literal copy of a named pattern.
 
 Two invariants apply to every case and are not repeated per line: chat answers must carry the server-side disclaimer, and triage responses must validate against the schema before any field assertion runs.
 
