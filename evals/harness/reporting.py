@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from harness.config import HEALTH_KEY, app_url
+from harness.config import HEALTH_KEY, app_url, commit
 from harness.dataset import CASES, DEFAULT_RESULTS_DIR, Case
 from harness.report import (
     CaseResult,
@@ -142,6 +142,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         model=health.get("model"),
         fake_llm=health.get("fake_llm"),
         paid_models_allowed=health.get("paid_models_allowed"),
+        commit=commit(),
+        prompt_hash=health.get("prompt_hash"),
         cases=collapse_attempts(results),
     )
     path = write_report(report, results_dir)

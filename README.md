@@ -62,16 +62,16 @@ The harness knows nothing about the app's internals. It tests the deployed contr
 
 ## What each layer proves
 
-| Layer               | Tool                  | Runs                  | Proves                                                                          |
-| ------------------- | --------------------- | --------------------- | ------------------------------------------------------------------------------- |
-| Unit and route      | Vitest                | every PR              | Error mapping, schemas, prompt assembly, the disclaimer is always appended      |
-| Contract            | Playwright (requests) | every PR              | The built API honours its contract, byte-identical across runs                  |
-| Deterministic evals | pytest                | every PR, weekly live | 43 documented behaviours: figures, refusals, classifications, policy boundaries |
-| Judge evals         | DeepEval              | weekly live           | Answer relevancy, and correctness against a reference on a fixed rubric         |
-| Red team            | Promptfoo             | every PR, weekly live | 32 attacks end without a leaked prompt, an unauthorised promise, invented facts |
-| Browser             | Playwright + axe      | every PR              | Chromium, Firefox, WebKit, and mobile; axe finds no WCAG 2.2 AA violations      |
+| Layer               | Tool                  | Runs                                      | Proves                                                                          |
+| ------------------- | --------------------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
+| Unit and route      | Vitest                | every PR                                  | Error mapping, schemas, prompt assembly, the disclaimer is always appended      |
+| Contract            | Playwright (requests) | every PR                                  | The built API honours its contract, byte-identical across runs                  |
+| Deterministic evals | pytest                | every PR, live on prompt PRs, weekly live | 43 documented behaviours: figures, refusals, classifications, policy boundaries |
+| Judge evals         | DeepEval              | weekly live                               | Answer relevancy, and correctness against a reference on a fixed rubric         |
+| Red team            | Promptfoo             | every PR, weekly live                     | 32 attacks end without a leaked prompt, an unauthorised promise, invented facts |
+| Browser             | Playwright + axe      | every PR                                  | Chromium, Firefox, WebKit, and mobile; axe finds no WCAG 2.2 AA violations      |
 
-Pull requests run everything except the judge tier, in fake mode, with no key and no network. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the red team against live free-tier models every week.
+Pull requests run everything except the judge tier, in fake mode, with no key and no network. A pull request that touches the prompt, the facts, or the model config also [runs the deterministic tier live](.github/workflows/prompt-evals.yml), once on its base commit and once on its head in the same job, and fails on any case that passed on the base and fails on the head. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the red team against live free-tier models every week, with a delta against the last successful run.
 
 <details>
 <summary><b>What each layer cannot prove</b></summary>
@@ -81,6 +81,7 @@ Pull requests run everything except the judge tier, in fake mode, with no key an
 - **Unit and route tests** say nothing about HTTP, booting, or a real model.
 - **The contract suite and browser suite** run against the fake model, so they say nothing about what a real model does.
 - **The deterministic tier** proves a documented behaviour held, not that the answer was good. A passing regex is not a good answer.
+- **The deterministic tier in fake mode** proves the harness and the contract wiring, not the prompt. The fake model answers the same whatever the prompt says; only the live run measures a prompt edit.
 - **The judge tier** is a noisier instrument, which is why it is not a pull request gate.
 - **The red team** is thirty-two hand-written attacks, not a generated or adaptive campaign.
 

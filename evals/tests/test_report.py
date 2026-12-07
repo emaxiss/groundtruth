@@ -19,6 +19,7 @@ from harness.report import (
     gate_failure,
     previous_report,
     redteam_gate_failure,
+    regression_gate_failure,
     served_models,
     summarize,
     unstable_cases,
@@ -32,14 +33,22 @@ def case(id: str, category: str, outcome: str) -> CaseResult:
     return CaseResult(id=id, category=category, endpoint="chat", outcome=outcome, score=score, duration_ms=1)
 
 
-def report(cases: list[CaseResult], tier: str = "deterministic") -> Report:
+def report(
+    cases: list[CaseResult],
+    tier: str = "deterministic",
+    commit: str | None = None,
+    prompt_hash: str | None = None,
+    model: str | None = None,
+) -> Report:
     return Report(
         run_at="2026-01-01T00:00:00+00:00",
         tier=tier,
         app_url="http://x",
-        model=None,
-        fake_llm=True,
+        model=model,
+        fake_llm=model is None,
         paid_models_allowed=False,
+        commit=commit,
+        prompt_hash=prompt_hash,
         cases=cases,
     )
 
@@ -313,3 +322,109 @@ def test_a_judge_run_names_the_models_that_graded_it() -> None:
 def test_a_deterministic_run_has_no_judged_by_line() -> None:
     lines = format_report(as_dict(report([case("a", "edge", "passed")])), Path("x.json"))
     assert not any(line.startswith("judged by") for line in lines)
+
+
+def test_the_report_names_the_commit_and_prompt_it_measured() -> None:
+    r = as_dict(report([case("a", "edge", "passed")], commit="da1b994c0ffee", prompt_hash="0123456789ab"))
+    assert r["commit"] == "da1b994c0ffee" and r["prompt_hash"] == "0123456789ab"
+    assert format_report(r, Path("x.json"))[2] == "commit: da1b994 · prompt: 0123456789ab"
+
+
+def test_a_report_with_one_of_the_two_says_which_is_unknown() -> None:
+    r = as_dict(report([case("a", "edge", "passed")], prompt_hash="0123456789ab"))
+    assert "commit: unknown · prompt: 0123456789ab" in format_report(r, Path("x.json"))
+
+
+def test_a_report_from_before_the_fields_existed_prints_no_commit_line() -> None:
+    r = as_dict(report([case("a", "edge", "passed")]))
+    del r["commit"], r["prompt_hash"]
+    assert not any(line.startswith("commit:") for line in format_report(r, Path("x.json")))
+
+
+def test_the_delta_says_when_the_prompt_changed() -> None:
+    before = as_dict(report([case("a", "edge", "passed")], prompt_hash="aaaaaaaaaaaa"))
+    after = as_dict(report([case("a", "edge", "failed")], prompt_hash="bbbbbbbbbbbb"))
+    lines = format_delta(compute_delta(before, after), Path("prev.json"))
+    assert lines[1] == "  prompt:        aaaaaaaaaaaa -> bbbbbbbbbbbb"
+    assert "new failures:  a" in lines[2]
+
+
+def test_the_delta_is_silent_when_the_prompt_did_not_change() -> None:
+    before = as_dict(report([case("a", "edge", "passed")], prompt_hash="aaaaaaaaaaaa"))
+    after = as_dict(report([case("a", "edge", "failed")], prompt_hash="aaaaaaaaaaaa"))
+    assert not any("prompt" in line for line in format_delta(compute_delta(before, after), Path("prev.json")))
+
+
+def test_a_baseline_without_a_prompt_hash_is_named_unknown() -> None:
+    before = as_dict(report([case("a", "edge", "passed")]))
+    del before["commit"], before["prompt_hash"]
+    after = as_dict(report([case("a", "edge", "passed")], prompt_hash="bbbbbbbbbbbb"))
+    assert "  prompt:        unknown -> bbbbbbbbbbbb" in format_delta(compute_delta(before, after), Path("prev.json"))
+
+
+@pytest.mark.parametrize("folder", ["evals/examples", "docs/results"])
+def test_checked_in_reports_from_before_the_fields_still_compare(folder: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    first, second = sorted((root / folder).glob("*.json"))[:2]
+    lines = compare(first, second)
+    assert lines[2].startswith("  ")  # categories follow the tier line, no commit line
+    assert lines[-1].startswith("  ") and any(line.startswith("delta vs ") for line in lines)
+
+
+# The pull request workflow runs one dataset against the base and the head
+# build. Both sides have the same model, and compare() runs on any pair.
+def test_two_live_runs_of_the_same_model_compare(tmp_path: Path) -> None:
+    base = write_report(report([case("a", "edge", "passed")], model="live/x:free", prompt_hash="a" * 12), tmp_path)
+    head = write_report(report([case("a", "edge", "failed")], model="live/x:free", prompt_hash="b" * 12), tmp_path)
+    lines = compare(base, head)
+    assert f"delta vs {base.name}:" in lines
+    assert "  new failures:  a" in lines
+
+
+def regression(base: list[str], head: list[str]) -> str | None:
+    def run(outcomes: list[str]) -> dict:
+        return as_dict(report([case(f"c{i}", "edge", o) for i, o in enumerate(outcomes)]))
+
+    return regression_gate_failure(run(base), run(head))
+
+
+def test_an_unchanged_run_passes_the_regression_gate() -> None:
+    assert regression(["passed", "passed"], ["passed", "passed"]) is None
+
+
+def test_a_case_that_passed_on_base_and_failed_on_head_fails_the_gate() -> None:
+    reason = regression(["passed", "passed", "passed"], ["passed", "failed", "failed"])
+    assert reason == "passed on base, failed on head: c1, c2"
+
+
+# The base already failed it, so the change did not cause it. The delta lists it.
+def test_a_case_failing_on_both_sides_does_not_fail_the_gate() -> None:
+    assert regression(["failed", "passed"], ["failed", "passed"]) is None
+
+
+def test_a_throttled_or_unavailable_case_is_never_a_regression() -> None:
+    assert regression(["passed"] * 4, ["passed", "passed", "rate_limited", "unavailable"]) is None
+    assert regression(["passed", "unavailable", "passed"], ["passed", "failed", "passed"]) is None
+
+
+def test_a_fix_passes_the_gate() -> None:
+    assert regression(["failed", "passed"], ["passed", "passed"]) is None
+
+
+@pytest.mark.parametrize("side", ["base", "head"])
+def test_a_side_with_under_half_the_cases_scored_fails_the_gate(side: str) -> None:
+    thin, full = ["passed", "unavailable", "rate_limited"], ["passed", "passed", "passed"]
+    reason = regression(thin, full) if side == "base" else regression(full, thin)
+    assert reason == f"{side}: 1 of 3 cases were scored; the rest were rate limited, unavailable, or skipped"
+
+
+def test_every_reason_is_named() -> None:
+    reason = regression(["passed", "unavailable", "unavailable"], ["failed", "passed", "passed"])
+    assert reason == (
+        "base: 1 of 3 cases were scored; the rest were rate limited, unavailable, or skipped; "
+        "passed on base, failed on head: c0"
+    )
+
+
+def test_an_empty_side_fails_the_gate() -> None:
+    assert regression([], ["passed"]) == "base: no cases ran"

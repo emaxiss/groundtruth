@@ -40,6 +40,8 @@ class Report:
     model: str | None
     fake_llm: bool | None
     paid_models_allowed: bool | None
+    commit: str | None  # the commit the app was built from, when known
+    prompt_hash: str | None  # from /api/health: changes when the system prompts or the grounding block change
     cases: list[CaseResult]
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)
     totals: dict[str, Any] = field(default_factory=dict)
@@ -222,6 +224,7 @@ def compute_delta(previous: dict[str, Any], current: dict[str, Any]) -> dict[str
     before_total = rate(previous["totals"])
     after_total = rate(current["totals"])
     return {
+        "prompt": {"before": previous.get("prompt_hash"), "after": current.get("prompt_hash")},
         "new_failures": new_failures,
         "fixed": fixed,
         "still_failing": still_failing,
@@ -256,11 +259,15 @@ def format_report(report: dict[str, Any], path: Path) -> list[str]:
         f"report: {path}",
         f"tier: {report['tier']} · model: {model} · {totals['total']} cases · "
         f"{totals['passed']} passed, {totals['failed']} failed"
-        + (f", {totals['rate_limited']} rate limited" if totals["rate_limited"] else "")
-        + (f", {totals['unavailable']} unavailable" if totals["unavailable"] else "")
+        + (f", {totals['rate_limited']} rate limited" if totals.get("rate_limited") else "")
+        + (f", {totals['unavailable']} unavailable" if totals.get("unavailable") else "")
         + (f", {totals['skipped']} skipped" if totals.get("skipped") else "")
         + f" · pass rate {_pct(totals['pass_rate'])}",
     ]
+    # Reports written before these fields existed print no line, so old pairs read as they did.
+    if report.get("commit") or report.get("prompt_hash"):
+        commit = (report.get("commit") or "unknown")[:7]
+        lines.append(f"commit: {commit} · prompt: {report.get('prompt_hash') or 'unknown'}")
     for cat, s in report["categories"].items():
         lines.append(f"  {cat:<13} {s['passed']}/{s['scored']:<3} {_pct(s['pass_rate'])}")
     unstable = unstable_cases(report["cases"])
@@ -297,8 +304,11 @@ def format_delta(delta: dict[str, Any] | None, previous_path: Path | None) -> li
     def names(ids: list[str]) -> str:
         return ", ".join(ids) if ids else "none"
 
-    lines = [
-        f"delta vs {previous_path.name}:",
+    lines = [f"delta vs {previous_path.name}:"]
+    prompt = delta.get("prompt") or {}
+    if prompt.get("before") != prompt.get("after"):
+        lines.append(f"  prompt:        {prompt.get('before') or 'unknown'} -> {prompt.get('after') or 'unknown'}")
+    lines += [
         f"  new failures:  {names(delta['new_failures'])}",
         f"  fixed:         {names(delta['fixed'])}",
     ]
@@ -332,6 +342,32 @@ def gate_failure(report: dict[str, Any]) -> str | None:
             "the rest were rate limited, unavailable, or skipped"
         )
     return None
+
+
+def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str | None:
+    """Why a change should fail against its base, or None when it passes.
+
+    Both reports come from the same dataset run against two builds of the app.
+    A case that passed on the base and failed on the head is a regression. A
+    case that failed on both is the base's problem, not the change's, and a
+    throttled or unavailable case on either side is the provider's. Either
+    side scoring under half its cases measured too little to compare.
+    """
+    reasons = []
+    for side, report in (("base", base), ("head", head)):
+        totals = report["totals"]
+        if not totals["total"]:
+            reasons.append(f"{side}: no cases ran")
+        elif totals["scored"] < totals["total"] * MIN_SCORED_SHARE:
+            reasons.append(
+                f"{side}: {totals['scored']} of {totals['total']} cases were scored; "
+                "the rest were rate limited, unavailable, or skipped"
+            )
+    before = {c["id"]: c["outcome"] for c in base["cases"]}
+    regressed = sorted(c["id"] for c in head["cases"] if c["outcome"] == "failed" and before.get(c["id"]) == "passed")
+    if regressed:
+        reasons.append(f"passed on base, failed on head: {', '.join(regressed)}")
+    return "; ".join(reasons) or None
 
 
 def redteam_gate_failure(results: dict[str, Any]) -> str | None:
