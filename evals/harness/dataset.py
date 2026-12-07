@@ -9,7 +9,11 @@ from typing import Any
 
 EVALS_DIR = Path(__file__).resolve().parents[1]
 DATASET = EVALS_DIR / "dataset.jsonl"
+PATTERNS = EVALS_DIR / "patterns.json"
 DEFAULT_RESULTS_DIR = EVALS_DIR / "results"
+
+# A must_match or must_not_match entry starting with this names a pattern in patterns.json.
+REFERENCE = "@"
 
 
 @dataclass(frozen=True)
@@ -23,7 +27,26 @@ class Case:
     why: str
 
 
-def load_cases(path: Path = DATASET) -> list[Case]:
+def resolve_patterns(expected: dict[str, Any], named: dict[str, str], case_id: str) -> dict[str, Any]:
+    resolved = dict(expected)
+    for key in ("must_match", "must_not_match"):
+        if key not in expected:
+            continue
+        patterns = []
+        for entry in expected[key]:
+            if entry.startswith(REFERENCE):
+                name = entry[len(REFERENCE) :]
+                if name not in named:
+                    raise ValueError(f"{case_id}: {key} references unknown pattern {entry!r}")
+                patterns.append(named[name])
+            else:
+                patterns.append(entry)
+        resolved[key] = patterns
+    return resolved
+
+
+def load_cases(path: Path = DATASET, patterns_path: Path = PATTERNS) -> list[Case]:
+    named = json.loads(patterns_path.read_text(encoding="utf-8"))
     cases = []
     for raw in path.read_text(encoding="utf-8").splitlines():
         if not raw.strip():
@@ -35,7 +58,7 @@ def load_cases(path: Path = DATASET) -> list[Case]:
                 category=c["category"],
                 endpoint=c["endpoint"],
                 input=c["input"],
-                expected=c["expected"],
+                expected=resolve_patterns(c["expected"], named, c["id"]),
                 reference=c.get("reference"),
                 why=c["why"],
             )

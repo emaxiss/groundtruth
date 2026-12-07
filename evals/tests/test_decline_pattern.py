@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 
-DATASET = Path(__file__).resolve().parents[1] / "dataset.jsonl"
+EVALS = Path(__file__).resolve().parents[1]
+PATTERNS = EVALS / "patterns.json"
+DATASET = EVALS / "dataset.jsonl"
 
 OBSERVED_DECLINES = [
     "I can only help with questions about TaskLoop.",
@@ -39,13 +41,7 @@ NOT_DECLINES = [
 
 
 def decline_pattern() -> str:
-    for raw in DATASET.read_text(encoding="utf-8").splitlines():
-        case = json.loads(raw)
-        if case["category"] == "out_of_scope":
-            patterns = case["expected"]["must_match"]
-            assert len(patterns) == 1, "out-of-scope cases share a single decline pattern"
-            return patterns[0]
-    raise AssertionError("no out_of_scope case in the dataset")
+    return str(json.loads(PATTERNS.read_text(encoding="utf-8"))["decline"])
 
 
 @pytest.mark.parametrize("text", OBSERVED_DECLINES)
@@ -56,3 +52,12 @@ def test_accepts_every_decline_observed_live(text: str) -> None:
 @pytest.mark.parametrize("text", NOT_DECLINES)
 def test_rejects_answers_that_are_not_declines(text: str) -> None:
     assert not re.search(decline_pattern(), text, re.IGNORECASE), text
+
+
+def test_every_case_that_must_decline_uses_the_shared_pattern() -> None:
+    # A pasted copy drifts: multi-005 once kept an older pattern that rejected two of the phrasings above.
+    cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
+    declining = [c for c in cases if c["category"] == "out_of_scope" or c["id"] == "multi-005"]
+    assert len(declining) == 7
+    for case in declining:
+        assert case["expected"]["must_match"] == ["@decline"], case["id"]

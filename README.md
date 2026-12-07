@@ -201,6 +201,7 @@ tests/                  Every TypeScript test, one folder per layer
 redteam/                Promptfoo adversarial suite for the chat endpoint
 evals/                  Python eval harness (its own README)
   dataset.jsonl         The forty-three golden cases
+  patterns.json         Named regexes the cases share
   harness/              dataset, http, contract, text, report, judge, reporting plugin
   suites/               The deterministic and judge tiers
   tests/                Unit tests for the harness itself

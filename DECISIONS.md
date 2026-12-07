@@ -115,6 +115,7 @@ Design choices and their reasoning, one entry each: the decision, then why.
 - Reports are compared within a tier and a model: a judge run is never the baseline for a deterministic run, and a fake-mode run is never the baseline for a live one, because a delta across instruments would not measure the edit.
 - Assertion text is normalised before matching: models emit narrow no-break spaces and non-breaking hyphens that are invisible in a diff but silently break a plain regex, and an eval that flakes on a codepoint choice measures typography rather than the agent.
 - The out-of-scope decline pattern has its own regression test listing every phrasing a live model has actually produced, so widening it is a change backed by evidence instead of a guess made one failure at a time.
+- A regex that several cases share lives once in `evals/patterns.json` and cases reference it by name (`"@decline"`), because pasted copies drift: one multi-turn case had kept an older decline pattern that rejected decline wordings the other cases accept.
 - Out-of-scope cases assert on a family of decline phrasings rather than one sentence, because a live model declines in its own words; the sharper check on those cases is `must_not_match`, which proves no partial compliance.
 - The harness paces requests with `GROUNDTRUTH_EVAL_DELAY_MS` and retries a 429 with backoff, but raises immediately on a daily-cap 429, because a per-minute ceiling clears in seconds and a per-day one does not.
 
