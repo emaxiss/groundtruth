@@ -1,8 +1,10 @@
 name: Live evals
 
-# The pull request gate runs in fake mode. This workflow is the other half: the
-# same harness against real free-tier models, on a schedule, so drift in the
-# models or the provider shows up as a delta instead of going unnoticed.
+# The pull request gate runs in fake mode, and prompt-evals.yml runs the
+# deterministic tier live on pull requests that can change an answer. This
+# workflow is the rest: every tier against real free-tier models, on a
+# schedule, so drift in the models or the provider shows up as a delta against
+# the last successful run instead of going unnoticed.
 
 on:
   schedule:
@@ -19,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # to download the last run's reports
 
 concurrency:
   group: live-evals
@@ -89,6 +92,38 @@ jobs:
           pip install -r evals/requirements.txt
           pnpm build
 
+      # Each report prints its delta against the newest earlier report in
+      # evals/results/, which a fresh runner does not have. This brings back the
+      # reports of the last successful run on main. No such run, or an expired
+      # artifact, only leaves the delta empty.
+      - name: Download the last successful run's reports
+        if: steps.key.outputs.present == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p evals/results "$RUNNER_TEMP/previous"
+          touch "$RUNNER_TEMP/baseline.txt"
+          run=$(gh run list --workflow live-evals.yml --branch main --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -z "$run" ]; then
+            echo "::notice::No earlier successful run; the reports have no baseline."
+            exit 0
+          fi
+          if ! gh run download "$run" --name live-eval-reports --dir "$RUNNER_TEMP/previous"; then
+            echo "::notice::Run $run has no live-eval-reports artifact; the reports have no baseline."
+            exit 0
+          fi
+          # Run reports only, by their timestamp names: the old red-team results
+          # and logs stay in the temp folder.
+          find "$RUNNER_TEMP/previous" -name '[0-9][0-9][0-9][0-9]-*.json' -print0 |
+            while IFS= read -r -d '' f; do
+              mv "$f" evals/results/
+              basename "$f" >> "$RUNNER_TEMP/baseline.txt"
+            done
+          echo "baseline: run $run, $(wc -l < "$RUNNER_TEMP/baseline.txt") reports"
+
       # The key is set only on the steps that call the provider, so install and
       # build scripts never see it.
       - name: Start the app against the live provider
@@ -142,6 +177,18 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: timeout -s INT -k 30s 4m pnpm redteam:triage --no-table 2>&1 | tee redteam-triage.log
+
+      # The downloaded reports go back out before the upload and the gates, so
+      # those read only what this run wrote, and a tier that wrote nothing
+      # cannot pass on last week's report.
+      - name: Set the baseline reports aside
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          [ -f "$RUNNER_TEMP/baseline.txt" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/baseline"
+          while read -r name; do
+            mv "evals/results/$name" "$RUNNER_TEMP/baseline/"
+          done < "$RUNNER_TEMP/baseline.txt"
 
       - name: Summarise
         if: steps.key.outputs.present == 'true'
