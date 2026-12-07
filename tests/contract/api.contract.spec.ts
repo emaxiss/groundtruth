@@ -32,6 +32,7 @@ test.describe('GET /api/health', () => {
       corpus_docs: 12,
       paid_models_allowed: false,
       all_models_free: true,
+      prompt_hash: expect.stringMatching(/^[0-9a-f]{12}$/),
     });
   });
 });

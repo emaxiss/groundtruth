@@ -60,4 +60,12 @@ describe('GET /api/health', () => {
     expect(body.corpus_docs).toBe(12);
     expect(body.grounding_tokens).toBeGreaterThan(0);
   });
+
+  // Run reports copy this, so a delta can say whether the prompt changed.
+  it('reports the hash of the system prompts the agent actually sends', async () => {
+    const { promptHash } = await import('@/lib/prompts');
+    const body = await health({ GROUNDTRUTH_FAKE_LLM: '1' });
+    expect(body.prompt_hash).toMatch(/^[0-9a-f]{12}$/);
+    expect(body.prompt_hash).toBe(promptHash());
+  });
 });
