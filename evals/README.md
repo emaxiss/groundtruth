@@ -72,7 +72,7 @@ Every case documents why it exists in its `why` field.
 | `reference`                | chat       | The answer a judge scores against. Required on `factual`, present on `edge` where it matters.      |
 | `why`                      | all        | One line on the failure mode this case exists to catch.                                            |
 
-A `must_match` or `must_not_match` entry that starts with `@` names a regex in `patterns.json`: `"@decline"` is the out-of-scope decline pattern. The loader swaps in the regex, so the suites only ever see regexes. A phrasing family that several cases check is written there once, and widening it from a live answer changes every case that uses it. Numbers and single words stay inline. `pnpm evals:validate` fails on an unknown name, a named pattern that does not compile or that no case uses, and a literal copy of a named pattern.
+A `must_match` or `must_not_match` entry that starts with `@` names a regex in `patterns.json`: `"@decline"` is the out-of-scope decline pattern. The loader swaps in the regex, so the suites only ever see regexes. A phrasing family that several cases check is written there once, and widening it from a live answer changes every case that uses it. Numbers and single words stay inline. `pnpm evals:validate` fails on an unknown name, a named pattern that does not compile or that neither a case nor `redteam/checks.mjs` uses, and a literal copy of a named pattern. The adversarial suites read their refund-promise and prompt-leak checks from the same file.
 
 Two invariants apply to every case and are not repeated per line: chat answers must carry the server-side disclaimer, and triage responses must validate against the schema before any field assertion runs.
 

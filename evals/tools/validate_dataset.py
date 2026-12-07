@@ -19,6 +19,9 @@ PATTERNS = DATASET.with_name("patterns.json")
 HELDOUT = DATASET.with_name("heldout.jsonl")
 # A must_match or must_not_match entry starting with this names a pattern in patterns.json.
 REFERENCE = "@"
+# The adversarial suites read shared patterns through this module.
+REDTEAM = DATASET.parents[1] / "redteam"
+REDTEAM_CHECKS = REDTEAM / "checks.mjs"
 
 # Pinned so a deleted case fails validation; raise it when cases are added.
 EXPECTED_TOTAL = 43
@@ -156,7 +159,9 @@ def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> l
     return errs
 
 
-def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list[str]:
+def pattern_problems(
+    named: dict[str, Any], cases: list[dict[str, Any]], redteam_names: set[str] | None = None
+) -> list[str]:
     errs: list[str] = []
     for name, pattern in named.items():
         if not isinstance(pattern, str):
@@ -167,7 +172,7 @@ def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list
         except re.error as e:
             errs.append(f"{PATTERNS.name}: '{name}' does not compile: {e}")
 
-    used: set[str] = set()
+    used: set[str] = set(redteam_names or ())
     names_by_pattern = {pattern: name for name, pattern in named.items() if isinstance(pattern, str)}
     for case in cases:
         exp = case.get("expected")
@@ -188,6 +193,11 @@ def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list
     for name in sorted(set(named) - used):
         errs.append(f"{PATTERNS.name}: '{name}' is not referenced by any case")
     return errs
+
+
+def redteam_pattern_names(source: str, named: dict[str, Any]) -> set[str]:
+    """The patterns.json names quoted in the adversarial suites' shared checks module."""
+    return set(re.findall(r"['\"]([\w-]+)['\"]", source)) & set(named)
 
 
 def count_problems(cases: list[dict[str, Any]]) -> list[str]:
@@ -275,7 +285,12 @@ def main() -> int:
     errors.extend(heldout_errors)
 
     errors.extend(duplicate_problems(cases + heldout))
-    errors.extend(pattern_problems(named, cases + heldout))
+    try:
+        redteam_names = redteam_pattern_names(REDTEAM_CHECKS.read_text(encoding="utf-8"), named)
+    except OSError as e:
+        print(f"cannot read {REDTEAM_CHECKS.name}: {e}", file=sys.stderr)
+        return 1
+    errors.extend(pattern_problems(named, cases + heldout, redteam_names))
     errors.extend(count_problems(cases))
     errors.extend(heldout_count_problems(heldout))
     errors.extend(heldout_problems(heldout, cases))
