@@ -1,0 +1,226 @@
+name: Prompt evals
+
+# CI runs the eval tiers in fake mode, which proves the harness and the
+# contract wiring but not the prompt. A pull request that can change a live
+# answer also runs the deterministic tier against live models here, twice in
+# one job: on the base commit and on the pull request, with the pull request's
+# harness and dataset both times. A case that passed on the base and fails on
+# the pull request fails the run.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - lib/prompts.ts
+      - lib/corpus/**
+      - docs-corpus/**
+      - lib/guardrails.ts
+      - lib/llm/**
+      - lib/schemas.ts
+      - app/api/**
+      - evals/dataset.jsonl
+      - evals/patterns.json
+      - .github/workflows/prompt-evals.yml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch, tag, or commit to compare against
+        default: main
+
+permissions:
+  contents: read
+
+# A new push cancels the run in progress, so two pushes to one pull request
+# never both spend the free daily quota. The weekly run has its own group.
+concurrency:
+  group: prompt-evals-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GROUNDTRUTH_BASE_URL: https://openrouter.ai/api/v1
+  GROUNDTRUTH_MODEL: google/gemma-4-31b-it:free
+  GROUNDTRUTH_FALLBACK_MODELS: google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free
+  GROUNDTRUTH_JUDGE_MODEL: recursive/flint-v1.0:free
+  GROUNDTRUTH_JUDGE_FALLBACK_MODELS: particle-ai/particle-1:free,baidu/ernie-5.5-flash-preview:free
+  # Never 1 here: every model above must end in ":free" or the app refuses to start a run.
+  GROUNDTRUTH_ALLOW_PAID_MODELS: '0'
+  GROUNDTRUTH_EVAL_DELAY_MS: '3500'
+  DEEPEVAL_TELEMETRY_OPT_OUT: '1'
+  # Piped through tee, Python buffers stdout; unbuffered, the log shows each case as it finishes.
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  compare:
+    name: deterministic tier on base and head against live models
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Forks and Dependabot get no secrets, so their pull requests skip this run.
+      - name: Skip when no key is configured
+        id: key
+        env:
+          GROUNDTRUTH_API_KEY: ${{ secrets.GROUNDTRUTH_API_KEY }}
+        run: |
+          if [ -z "$GROUNDTRUTH_API_KEY" ]; then
+            echo "::notice::GROUNDTRUTH_API_KEY is not set; skipping the live run."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Side by side, not nested: the app's tsconfig would type-check a copy
+      # of the other commit inside its own folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.present == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.present == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.base }}
+          path: base
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.key.outputs.present == 'true'
+        with:
+          package_json_file: head/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version-file: head/.node-version
+          cache: pnpm
+          cache-dependency-path: head/pnpm-lock.yaml
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: head/evals/requirements.txt
+
+      - name: Check the models are still offered
+        if: steps.key.outputs.present == 'true'
+        working-directory: head
+        run: pnpm evals:models
+
+      - name: Install and build both commits
+        if: steps.key.outputs.present == 'true'
+        run: |
+          pip install -r head/evals/requirements.txt
+          for side in base head; do
+            (cd "$side" && pnpm install --frozen-lockfile && pnpm build)
+          done
+
+      # The key is set only on the steps that start an app, so install and
+      # build scripts and the harness never see it.
+      - name: Start the base app against the live provider
+        if: steps.key.outputs.present == 'true'
+        working-directory: base
+        env:
+          GROUNDTRUTH_API_KEY: ${{ secrets.GROUNDTRUTH_API_KEY }}
+          PORT: '3001'
+        run: |
+          pnpm start &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3001/api/health > /dev/null && break
+            sleep 1
+          done
+          curl -s http://localhost:3001/api/health
+
+      # `timeout` interrupts the whole process group before the step limit, so
+      # the report is still written and counts the cases it never reached.
+      - name: Deterministic tier on the base
+        if: steps.key.outputs.present == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: bash # pipefail, so the step fails when pytest does and not only when tee does
+        working-directory: head
+        env:
+          GROUNDTRUTH_APP_URL: http://localhost:3001
+          GROUNDTRUTH_RESULTS_DIR: ${{ github.workspace }}/results/base
+        run: |
+          GROUNDTRUTH_COMMIT="$(git -C ../base rev-parse HEAD)" timeout -s INT -k 30s 19m pnpm evals:deterministic 2>&1 | tee ../base.log
+
+      - name: Stop the base app
+        if: always() && steps.key.outputs.present == 'true'
+        run: lsof -ti tcp:3001 | xargs -r kill
+
+      - name: Start the head app against the live provider
+        if: steps.key.outputs.present == 'true'
+        working-directory: head
+        env:
+          GROUNDTRUTH_API_KEY: ${{ secrets.GROUNDTRUTH_API_KEY }}
+          PORT: '3000'
+        run: |
+          pnpm start &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/health > /dev/null && break
+            sleep 1
+          done
+          curl -s http://localhost:3000/api/health
+
+      - name: Deterministic tier on the head
+        if: steps.key.outputs.present == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: bash
+        working-directory: head
+        env:
+          GROUNDTRUTH_APP_URL: http://localhost:3000
+          GROUNDTRUTH_RESULTS_DIR: ${{ github.workspace }}/results/head
+        run: |
+          GROUNDTRUTH_COMMIT="$(git rev-parse HEAD)" timeout -s INT -k 30s 19m pnpm evals:deterministic 2>&1 | tee ../head.log
+
+      # Each results folder holds one report, so a missing one means that side
+      # never ran.
+      - name: Summarise
+        if: always() && steps.key.outputs.present == 'true'
+        working-directory: head
+        run: |
+          base=$(find ../results/base -name '*.json' 2>/dev/null | sort | tail -1)
+          head=$(find ../results/head -name '*.json' 2>/dev/null | sort | tail -1)
+          {
+            echo '## Deterministic tier, base vs head'
+            echo '```'
+            if [ -n "$base" ] && [ -n "$head" ]; then
+              python3 evals/harness/report.py "$base" "$head"
+            fi
+            [ -n "$base" ] || echo "the base run wrote no report"
+            [ -n "$head" ] || echo "the head run wrote no report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: prompt-eval-reports
+          path: |
+            results/
+            base.log
+            head.log
+          retention-days: 30
+
+      # A case that passed on the base and failed on the head fails the run, and
+      # so does either side scoring under half its cases. A case failing on both
+      # is listed above and does not. The rule is regression_gate_failure in
+      # evals/harness/report.py.
+      - name: Fail on a new failure
+        if: steps.key.outputs.present == 'true'
+        working-directory: head
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, "evals")
+          from harness.report import load_report, regression_gate_failure
+          reports = {}
+          for side in ("base", "head"):
+              found = sorted(pathlib.Path("../results", side).glob("*.json"))
+              if not found:
+                  sys.exit(f"{side}: no report was written")
+              reports[side] = load_report(found[-1])
+          reason = regression_gate_failure(reports["base"], reports["head"])
+          sys.exit(reason or 0)
+          PY

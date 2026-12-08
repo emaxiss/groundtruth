@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { groundingStats } from '@/lib/corpus';
 import { readEnv } from '@/lib/env';
 import { fallbackModels, isFakeMode, isFreeModel, paidModelsAllowed } from '@/lib/llm';
+import { promptHash } from '@/lib/prompts';
 
 export function GET() {
   const stats = groundingStats();
@@ -18,5 +19,6 @@ export function GET() {
     // the configuration instead of assuming it.
     paid_models_allowed: paidModelsAllowed(),
     all_models_free: isFakeMode() ? true : routing.length > 0 && routing.every(isFreeModel),
+    prompt_hash: promptHash(),
   });
 }

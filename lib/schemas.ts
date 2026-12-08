@@ -85,5 +85,6 @@ export const HealthResponse = z.object({
   grounding_tokens: z.number(),
   paid_models_allowed: z.boolean(),
   all_models_free: z.boolean(),
+  prompt_hash: z.string(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;

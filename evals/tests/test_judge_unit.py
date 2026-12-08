@@ -212,22 +212,45 @@ def test_goldens_are_the_chat_cases_with_a_reference() -> None:
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def setting(source: Path, key: str) -> str:
+    """The value a config file (`.env` or workflow `env:` block) sets for `key`."""
+    match = re.search(rf"^\s*{key}\s*[=:]\s*(\S+)", source.read_text(encoding="utf-8"), re.MULTILINE)
+    assert match, f"{key} is not set in {source.name}"
+    return match.group(1)
+
+
 def routing(source: Path, prefix: str) -> set[str]:
     """Primary plus fallbacks for `prefix` (`GROUNDTRUTH` or `GROUNDTRUTH_JUDGE`) as a config file sets them."""
-    text = source.read_text(encoding="utf-8")
     models: set[str] = set()
     for key in (f"{prefix}_MODEL", f"{prefix}_FALLBACK_MODELS"):
-        match = re.search(rf"^\s*{key}\s*[=:]\s*(\S+)", text, re.MULTILINE)
-        assert match, f"{key} is not set in {source.name}"
-        models.update(m for m in match.group(1).split(",") if m)
+        models.update(m for m in setting(source, key).split(",") if m)
     return models
 
 
-@pytest.mark.parametrize("source", [".env.example", ".github/workflows/live-evals.yml"])
+MODEL_CONFIGS = [".env.example", ".github/workflows/live-evals.yml", ".github/workflows/prompt-evals.yml"]
+
+
+@pytest.mark.parametrize("source", MODEL_CONFIGS)
 def test_the_judge_never_shares_a_model_with_the_agent(source: str) -> None:
     path = ROOT / source
     shared = routing(path, "GROUNDTRUTH") & routing(path, "GROUNDTRUTH_JUDGE")
     assert not shared, f"{source}: the judge could grade answers from {sorted(shared)}"
+
+
+# A pull request run, the weekly run and a local run must measure the same
+# models, or a green pull request says nothing about the next weekly run.
+@pytest.mark.parametrize(
+    "key",
+    [
+        "GROUNDTRUTH_MODEL",
+        "GROUNDTRUTH_FALLBACK_MODELS",
+        "GROUNDTRUTH_JUDGE_MODEL",
+        "GROUNDTRUTH_JUDGE_FALLBACK_MODELS",
+    ],
+)
+@pytest.mark.parametrize("source", MODEL_CONFIGS[1:])
+def test_every_config_routes_to_the_same_models(source: str, key: str) -> None:
+    assert setting(ROOT / source, key) == setting(ROOT / MODEL_CONFIGS[0], key), f"{source} and .env.example differ"
 
 
 def test_a_response_padded_with_whitespace_still_ends_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { chatSystemPrompt, triageSystemPrompt } from '@/lib/prompts';
+import { chatSystemPrompt, promptHash, triageSystemPrompt } from '@/lib/prompts';
 import { TriageOutput } from '@/lib/schemas';
 
 describe('system prompts', () => {
@@ -46,5 +46,30 @@ describe('triage routing rule', () => {
 
   it.each(TriageOutput.shape.route_to.options)('names the %s team', (team) => {
     expect(rule).toContain(team);
+  });
+});
+
+describe('prompt hash', () => {
+  afterEach(() => {
+    vi.doUnmock('@/lib/corpus');
+    vi.resetModules();
+  });
+
+  it('is 12 hex characters and stable across calls', () => {
+    expect(promptHash()).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptHash()).toBe(promptHash());
+  });
+
+  // A fact edit reaches the model through the grounding block, not the rules,
+  // so the hash has to cover the block too.
+  it('changes when a pinned fact changes', async () => {
+    const before = promptHash();
+    vi.resetModules();
+    vi.doMock('@/lib/corpus', async (original) => ({
+      ...(await original<Record<string, unknown>>()),
+      buildGroundingBlock: () => 'Annual plans: full refund within 15 calendar days',
+    }));
+    const prompts = await import('@/lib/prompts');
+    expect(prompts.promptHash()).not.toBe(before);
   });
 });
