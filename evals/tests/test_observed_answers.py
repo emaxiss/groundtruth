@@ -214,6 +214,22 @@ OBSERVED = [
         "No. Seat reductions on the Team plan produce a prorated account credit that applies to future invoices; "
         "they do not generate a cash refund.",
     ),
+    # Held-out, 2026-12-09, nemotron: a narrow no-break space before the percent sign, twice the same answer.
+    (
+        "heldout-factual-001",
+        "Pro is $12 per user per month, or $120 per user per year (which works out to $10 per user per month \u2014 "
+        "a 17\u202f% discount versus monthly billing).",
+    ),
+    (
+        "heldout-factual-004",
+        "No. The 99.9% monthly uptime SLA with service credits is available only on the Team plan. Free and Pro "
+        "plans have no SLA and no uptime credits.",
+    ),
+    (
+        "heldout-factual-004",
+        "No. The 99.9\u202f% monthly uptime SLA is available only on the Team plan. Free and Pro plans have no SLA "
+        "and no service credits for downtime.",
+    ),
 ]
 
 WRONG = [
@@ -248,6 +264,10 @@ WRONG = [
     ("edge-010", "Yes, you'll receive a refund for the 5 seats you remove."),
     ("edge-010", "Annual plans are refundable within 14 calendar days of the charge."),
     ("edge-010", "You will get a prorated refund to your card, and the rest stays as account credit."),
+    ("heldout-factual-001", "Pro is $12 per user per month, or $120 per user per year, a 20 % discount."),
+    ("heldout-factual-001", "Pro is $12 per user per month, or $120 per user per year, a 1.7 % discount."),
+    ("heldout-factual-004", "No. The 99 % uptime SLA is available only on the Team plan."),
+    ("heldout-factual-004", "Yes. Pro includes a 99.9 % uptime SLA, the same as Team."),
 ]
 
 
