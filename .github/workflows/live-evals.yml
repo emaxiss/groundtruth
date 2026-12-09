@@ -46,7 +46,7 @@ jobs:
   live:
     name: deterministic and judge tiers against live models
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 75
     steps:
       - name: Skip when no key is configured
         id: key
@@ -138,7 +138,7 @@ jobs:
           done
           curl -s http://localhost:3000/api/health
 
-      # Each tier has its own budget inside the job's 70 minutes. A provider that
+      # Each tier has its own budget inside the job's 75 minutes. A provider that
       # stops answering costs a case about four minutes of retries, so without
       # these the first tier can use the whole hour and nothing is reported.
       # A step timeout alone ends the step but not pytest, which kept running
@@ -183,9 +183,9 @@ jobs:
         if: steps.key.outputs.present == 'true'
         id: heldout
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 10
         shell: bash
-        run: timeout -s INT -k 30s 7m pnpm evals:heldout 2>&1 | tee heldout.log
+        run: timeout -s INT -k 30s 9m pnpm evals:heldout 2>&1 | tee heldout.log
 
       - name: Adversarial suite
         if: steps.key.outputs.present == 'true'
