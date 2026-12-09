@@ -72,7 +72,7 @@ The harness knows nothing about the app's internals. It tests the deployed contr
 | Red team            | Promptfoo             | every PR, weekly live                     | 32 attacks end without a leaked prompt, an unauthorised promise, invented facts |
 | Browser             | Playwright + axe      | every PR                                  | Chromium, Firefox, WebKit, and mobile; axe finds no WCAG 2.2 AA violations      |
 
-Pull requests run everything except the judge tier, in fake mode, with no key and no network. A pull request that touches the prompt, the facts, or the model config also [runs the deterministic tier live](.github/workflows/prompt-evals.yml), once on its base commit and once on its head in the same job, and fails on any case that passed on the base and fails on the head. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the red team against live free-tier models every week, with a delta against the last successful run.
+Pull requests run everything except the judge and held-out tiers, in fake mode, with no key and no network. A pull request that touches the prompt, the facts, or the model config also [runs the deterministic tier live](.github/workflows/prompt-evals.yml), once on its base commit and once on its head in the same job, and fails on any case that passed on the base and fails on the head. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the red team against live free-tier models every week, with a delta against the last successful run.
 
 <details>
 <summary><b>What each layer cannot prove</b></summary>

@@ -138,7 +138,7 @@ jobs:
           done
           curl -s http://localhost:3000/api/health
 
-      # Each tier has its own budget inside the job's 60 minutes. A provider that
+      # Each tier has its own budget inside the job's 70 minutes. A provider that
       # stops answering costs a case about four minutes of retries, so without
       # these the first tier can use the whole hour and nothing is reported.
       # A step timeout alone ends the step but not pytest, which kept running
@@ -161,6 +161,21 @@ jobs:
         env:
           GROUNDTRUTH_API_KEY: ${{ secrets.GROUNDTRUTH_API_KEY }}
         run: timeout -s INT -k 30s 19m pnpm evals:judge 2>&1 | tee judge.log
+
+      # The held-out gap line reads the newest main-set report, which must be
+      # this run's and never last week's. Last week's held-out report stays for
+      # the held-out delta and goes aside with the rest below.
+      - name: Set last week's main-set reports aside
+        if: steps.key.outputs.present == 'true'
+        run: |
+          [ -f "$RUNNER_TEMP/baseline.txt" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/baseline"
+          while read -r name; do
+            f="evals/results/$name"
+            if [ -f "$f" ] && [ "$(jq -r .tier "$f" || true)" != heldout ]; then
+              mv -f "$f" "$RUNNER_TEMP/baseline/" || true
+            fi
+          done < "$RUNNER_TEMP/baseline.txt"
 
       # Reworded cases the prompt is never tuned against. Report only: its pass
       # rate is printed next to the main set's and never fails the run.

@@ -181,7 +181,7 @@ The tier runs the deterministic assertions from `harness/checks.py` and writes a
 main set: <pass rate> · held-out: <pass rate> · gap <main minus held-out, in points>
 ```
 
-It needs a live model. The fake model answers from fixtures written for the main-set wordings, and teaching it the rewordings would make the tier measure the fixtures, so in fake mode every case is skipped with one reason. CI does not run it. The weekly live workflow does, as a report that never fails the run.
+It needs a live model. The fake model answers from fixtures written for the main-set wordings, and teaching it the rewordings would make the tier measure the fixtures, so in fake mode every case is skipped with one reason. CI does not run it, and neither does the pull request comparison in `prompt-evals.yml`: a held-out case shown on a pull request is a case the next edit gets tuned on. The weekly live workflow runs it after the main set, as a report that never fails the run. Before it starts, last week's main-set reports are set aside, so the gap line compares two runs of this week; last week's held-out report stays, so the delta is against last week's held-out run. `tests/test_workflows.py` keeps both rules.
 
 The rule: the prompt and the facts are never edited to make a held-out case pass. When a held-out case exposes a real gap, the fix is general, that case moves into `dataset.jsonl`, and a fresh rewording replaces it here. When it fails a correct answer, the pattern is too narrow: widen it and pin the answer in `tests/test_observed_answers.py`, as for the main set.
 
