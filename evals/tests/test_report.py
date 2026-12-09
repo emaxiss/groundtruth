@@ -17,6 +17,7 @@ from harness.report import (
     format_delta,
     format_report,
     gate_failure,
+    heldout_gap,
     previous_report,
     redteam_gate_failure,
     regression_gate_failure,
@@ -428,3 +429,33 @@ def test_every_reason_is_named() -> None:
 
 def test_an_empty_side_fails_the_gate() -> None:
     assert regression([], ["passed"]) == "base: no cases ran"
+
+
+def rated(passed: int, failed: int, tier: str = "deterministic") -> dict:
+    cases = [case(f"p{i}", "edge", "passed") for i in range(passed)] + [
+        case(f"f{i}", "edge", "failed") for i in range(failed)
+    ]
+    return as_dict(report(cases, tier=tier))
+
+
+def test_a_heldout_run_is_put_next_to_the_main_set() -> None:
+    assert heldout_gap(rated(43, 0), rated(26, 4, "heldout")) == "main set: 100.0% · held-out: 86.7% · gap 13.3"
+
+
+def test_a_heldout_run_that_beats_the_main_set_shows_a_negative_gap() -> None:
+    assert heldout_gap(rated(9, 1), rated(30, 0, "heldout")) == "main set: 90.0% · held-out: 100.0% · gap -10.0"
+
+
+def test_no_main_set_report_means_no_gap_line() -> None:
+    assert heldout_gap(None, rated(30, 0, "heldout")) is None
+
+
+# A held-out run in fake mode skips every case, so it has no rate to compare.
+def test_a_heldout_run_with_nothing_scored_has_no_gap_line() -> None:
+    skipped = as_dict(report([case("a", "edge", "skipped")], tier="heldout"))
+    assert heldout_gap(rated(43, 0), skipped) is None
+
+
+def test_a_main_set_with_nothing_scored_has_no_gap_line() -> None:
+    unscored = as_dict(report([case("a", "edge", "unavailable")]))
+    assert heldout_gap(unscored, rated(30, 0, "heldout")) is None

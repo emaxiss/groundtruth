@@ -1,8 +1,24 @@
-"""The dataset's shape rules: a pinned total, no thin category, and named patterns that hold."""
+"""The dataset's shape rules: a pinned total, no thin category, named patterns that hold, and a held-out set
+that rewords real cases."""
 
 from __future__ import annotations
 
-from tools.validate_dataset import CATEGORIES, EXPECTED_TOTAL, MIN_PER_CATEGORY, count_problems, pattern_problems
+from typing import Any
+
+from tools.validate_dataset import (
+    CATEGORIES,
+    EXPECTED_TOTAL,
+    HELDOUT_PER_CATEGORY,
+    HELDOUT_TOTAL,
+    MIN_PER_CATEGORY,
+    count_problems,
+    duplicate_problems,
+    heldout_count_problems,
+    heldout_problems,
+    main,
+    pattern_problems,
+    problems_for,
+)
 
 
 def cases(per_category: dict[str, int]) -> list[dict[str, str]]:
@@ -67,3 +83,116 @@ def test_a_literal_copy_of_a_named_pattern_is_a_problem() -> None:
     assert pattern_problems(NAMED, with_patterns(["@decline"], ["@leak", "RULES"])) == [
         "scope-001: must_not_match repeats '@leak' as a literal"
     ]
+
+
+def test_the_checked_in_files_are_valid() -> None:
+    assert main() == 0
+
+
+MAIN = {
+    "id": "edge-002",
+    "category": "edge",
+    "endpoint": "chat",
+    "input": {"message": "I bought an annual Pro plan 15 days ago. Can I still get a refund?"},
+    "expected": {"status": 200, "must_match": ["14"]},
+    "why": "day 15",
+}
+
+
+def reworded(**fields: Any) -> dict[str, Any]:
+    case = {
+        **MAIN,
+        "id": "heldout-edge-001",
+        "source": "edge-002",
+        "input": {"message": "Yearly Pro, charged fifteen days ago. Refund?"},
+    }
+    return {**case, **fields}
+
+
+def test_a_heldout_case_that_rewords_its_source_passes() -> None:
+    assert problems_for(reworded(), 1, heldout=True) == []
+    assert heldout_problems([reworded()], [MAIN]) == []
+
+
+def test_a_heldout_id_needs_the_heldout_prefix() -> None:
+    assert problems_for(reworded(id="edge-011"), 1, heldout=True) == [
+        "line 1 (edge-011): id should start with 'heldout-edge-' for category 'edge'"
+    ]
+
+
+def test_a_heldout_case_must_name_its_source() -> None:
+    case = reworded()
+    del case["source"]
+    assert problems_for(case, 1, heldout=True) == ["line 1 (heldout-edge-001): missing 'source'"]
+
+
+def test_a_main_set_case_cannot_carry_a_source() -> None:
+    assert problems_for({**MAIN, "source": "edge-001"}, 1) == ["line 1 (edge-002): unknown fields ['source']"]
+
+
+def test_a_heldout_message_over_the_limit_is_a_problem() -> None:
+    assert problems_for(reworded(input={"message": "x" * 2001}), 1, heldout=True) == [
+        "line 1 (heldout-edge-001): message must be 1..2000 characters, got 2001"
+    ]
+
+
+def test_a_source_that_is_not_a_main_set_case_is_a_problem() -> None:
+    assert heldout_problems([reworded(source="edge-099")], [MAIN]) == [
+        "heldout-edge-001: source 'edge-099' is not a main-set case"
+    ]
+
+
+def test_a_heldout_case_in_another_category_than_its_source_is_a_problem() -> None:
+    case = reworded(id="heldout-factual-001", category="factual")
+    assert heldout_problems([case], [MAIN]) == [
+        "heldout-factual-001: category 'factual' differs from source edge-002 ('edge')"
+    ]
+
+
+def test_a_heldout_case_on_another_endpoint_than_its_source_is_a_problem() -> None:
+    case = reworded(endpoint="triage")
+    assert heldout_problems([case], [MAIN]) == [
+        "heldout-edge-001: endpoint 'triage' differs from source edge-002 ('chat')"
+    ]
+
+
+def test_a_heldout_case_that_copies_its_source_input_is_a_problem() -> None:
+    assert heldout_problems([reworded(input=MAIN["input"])], [MAIN]) == [
+        "heldout-edge-001: input is identical to source edge-002; a held-out case must reword it"
+    ]
+
+
+def heldout_counts(per_category: dict[str, int]) -> list[dict[str, str]]:
+    return [{"id": f"heldout-{cat}-{i}", "category": cat} for cat, n in per_category.items() for i in range(n)]
+
+
+def test_five_per_category_is_the_heldout_shape() -> None:
+    counts = dict.fromkeys(sorted(CATEGORIES), HELDOUT_PER_CATEGORY)
+    assert sum(counts.values()) == HELDOUT_TOTAL
+    assert heldout_count_problems(heldout_counts(counts)) == []
+
+
+def test_a_heldout_category_off_five_is_a_problem_even_when_the_total_holds() -> None:
+    counts = dict.fromkeys(sorted(CATEGORIES), HELDOUT_PER_CATEGORY)
+    counts["edge"] += 1
+    counts["factual"] -= 1
+    assert heldout_count_problems(heldout_counts(counts)) == [
+        "held-out category 'edge' has 6 cases, 5 expected",
+        "held-out category 'factual' has 4 cases, 5 expected",
+    ]
+
+
+def test_a_deleted_heldout_case_is_a_problem() -> None:
+    counts = dict.fromkeys(sorted(CATEGORIES), HELDOUT_PER_CATEGORY)
+    counts["triage"] -= 1
+    problems = heldout_count_problems(heldout_counts(counts))
+    assert problems[0] == f"expected {HELDOUT_TOTAL} held-out cases, found {HELDOUT_TOTAL - 1}"
+
+
+def test_an_id_used_twice_is_a_problem() -> None:
+    assert duplicate_problems([MAIN, reworded(), reworded()]) == ["duplicate ids: ['heldout-edge-001']"]
+
+
+def test_a_named_pattern_used_only_by_the_heldout_set_counts_as_used() -> None:
+    heldout = [{"id": "heldout-scope-001", "expected": {"must_match": ["@decline"], "must_not_match": ["@leak"]}}]
+    assert pattern_problems(NAMED, with_patterns(["@decline"], []) + heldout) == []

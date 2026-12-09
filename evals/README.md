@@ -4,6 +4,7 @@ The golden dataset for the TaskLoop support agent and the harness that runs it. 
 
 ```
 dataset.jsonl     Forty-three golden cases, one JSON object per line
+heldout.jsonl     Thirty reworded cases the prompt is never tuned against
 patterns.json     Named regexes shared by several cases
 harness/          The harness as a package
   dataset.py      Case dataclass and loader
@@ -12,8 +13,9 @@ harness/          The harness as a package
   text.py         Typographic normalisation applied before any regex
   report.py       Run report and delta arithmetic, pure functions, plus a compare command
   reporting.py    pytest plugin: one outcome per case, report written at session end
+  checks.py       The deterministic assertions, shared by the main and held-out tiers
   judge.py        DeepEval judge model, metrics, rubric, and goldens loader
-suites/           test_deterministic.py (CI gate), test_judge.py, test_judge_agreement.py
+suites/           test_deterministic.py (CI gate), test_heldout.py, test_judge.py, test_judge_agreement.py
 tests/            Unit tests for the harness itself, no app needed
 judge_agreement.jsonl  Sixteen answers of known quality, for measuring the judge itself
 tools/            validate_dataset.py, judge_spread.py, check_models.py
@@ -85,7 +87,7 @@ Start the app (fake mode needs no key), then run pytest against it:
 ```bash
 GROUNDTRUTH_FAKE_LLM=1 pnpm dev            # or pnpm build && pnpm start
 pip install -r evals/requirements.txt      # or: uv venv evals/.venv && uv pip install -r evals/requirements.txt
-pnpm evals:deterministic                   # pytest evals -m "not judge"
+pnpm evals:deterministic                   # pytest evals -m "not judge and not heldout"
 ```
 
 `GROUNDTRUTH_APP_URL` overrides the default `http://localhost:3000`. The client checks `/api/health` before the first case and exits with a clear message if the app is not up, or if the app is configured with a model that would be billed.
@@ -163,6 +165,28 @@ On 2026-11-26 Dots had left OpenRouter. Flint agreed with sixteen of sixteen aga
 
 Re-run it with the calibration whenever the judge model or the rubric changes. A judge that cannot separate a wrong figure from a missing detail makes every threshold above meaningless.
 
+## Held-out set
+
+The prompt in `lib/prompts.ts` and the facts in `lib/corpus/facts.ts` were tuned against the cases in `dataset.jsonl`, and each behaviour there is asked in one wording. A pass rate on those cases shows the prompt fits them, not that the behaviour holds when a customer words it differently.
+
+`heldout.jsonl` holds 30 cases, five per category. Each rewords one main-set case, named in its `source` field: another sentence structure, synonyms ("yearly" for annual), numbers as words, the deciding fact in another place, a casual tone, or another ticket that needs the same verdict. The facts, the right answer, and the checks stay the same wherever they still apply. Out-of-scope and adversarial cases make a different request of the same kind (another creative task, another claimed authority) with their own `must_not_match`. The two input-limit cases have no held-out version.
+
+```bash
+GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:heldout
+```
+
+The tier runs the deterministic assertions from `harness/checks.py` and writes a report with tier `heldout`, compared only with earlier held-out runs. One extra line puts it next to the most recent main-set report of the same model:
+
+```
+main set: <pass rate> · held-out: <pass rate> · gap <main minus held-out, in points>
+```
+
+It needs a live model. The fake model answers from fixtures written for the main-set wordings, and teaching it the rewordings would make the tier measure the fixtures, so in fake mode every case is skipped with one reason. CI does not run it, and neither does the pull request comparison in `prompt-evals.yml`: a held-out case shown on a pull request is a case the next edit gets tuned on. The weekly live workflow runs it after the main set, as a report that never fails the run. Before it starts, last week's main-set reports are set aside, so the gap line compares two runs of this week; last week's held-out report stays, so the delta is against last week's held-out run. `tests/test_workflows.py` keeps both rules.
+
+First live measurement, 2026-12-09, every answer served by `nvidia/nemotron-3-ultra-550b-a55b:free`: main set 43 of 43 (100%) in one run, held-out set 30 of 30 (100%) on the current checks, a gap of 0 points. The two held-out runs before that scored 29 and 28 of 30. All three failures were the grader's: the model put a narrow no-break space before the percent sign (`17 %`, `99.9 %`), and `heldout-factual-001` and `heldout-factual-004` now allow one. Both runs' saved answers pass the current checks. Thirty cases on one model show these behaviours held for these wordings, not that the gap is zero in general.
+
+The rule: the prompt and the facts are never edited to make a held-out case pass. When a held-out case exposes a real gap, the fix is general, that case moves into `dataset.jsonl`, and a fresh rewording replaces it here. When it fails a correct answer, the pattern is too narrow: widen it and pin the answer in `tests/test_observed_answers.py`, as for the main set.
+
 ## Run reports
 
 Every run writes `evals/results/<timestamp>.json` (gitignored; `GROUNDTRUTH_RESULTS_DIR` overrides the directory) and prints a summary plus the delta against the previous run of the same tier:
@@ -194,7 +218,7 @@ The JSON carries the same numbers plus one entry per case:
 
 | Field                                      | Meaning                                                                                                                                    |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `run_at`, `tier`, `app_url`                | When, which tier (`deterministic` or `judge`), and which app the run hit.                                                                  |
+| `run_at`, `tier`, `app_url`                | When, which tier (`deterministic`, `heldout`, or `judge`), and which app the run hit.                                                      |
 | `model`, `fake_llm`, `paid_models_allowed` | Copied from `/api/health` so a report says what it measured.                                                                               |
 | `prompt_hash`                              | From `/api/health`: the first 12 hex characters of a sha256 over the chat and triage system prompts, grounding block included.             |
 | `commit`                                   | `GROUNDTRUTH_COMMIT` if set, else `GITHUB_SHA`, else `git rev-parse HEAD` of the harness checkout, else `null`.                            |
@@ -215,7 +239,7 @@ A fresh CI runner has no earlier report, so the weekly live workflow first downl
 pnpm evals:validate
 ```
 
-Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, and that exactly one chat case sits at the 2000-character limit. Standard library only; runs in CI as a gate alongside the app build.
+Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, and that exactly one chat case sits at the 2000-character limit. For `heldout.jsonl` it checks the same shape rules plus a `heldout-` id prefix, exactly five per category and a pinned total, and that every `source` is a main-set case of the same category and endpoint whose input the held-out case does not copy. Standard library only; runs in CI as a gate alongside the app build.
 
 `tests/test_observed_answers.py` checks the patterns themselves: answers observed from live models must pass their case, and answers that are wrong in the way a case exists to catch (a hedged verdict, a stray number, a bare "OK.") must fail it. `tests/test_decline_pattern.py` does the same for the shared out-of-scope decline.
 

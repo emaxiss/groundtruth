@@ -19,6 +19,7 @@ from harness.report import (
     compute_delta,
     format_delta,
     format_report,
+    heldout_gap,
     load_report,
     previous_report,
     with_unrun,
@@ -42,10 +43,24 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
     outcome = yield
     rep: pytest.TestReport = outcome.get_result()
-    if rep.when != "call":
-        return
     case = _case_of(item)
     if case is None:
+        return
+    if rep.when == "setup" and rep.skipped:
+        # A fixture skipped the case before it ran (the held-out tier in fake mode).
+        item.config.stash[RESULTS_KEY].append(
+            CaseResult(
+                id=case.id,
+                category=case.category,
+                endpoint=case.endpoint,
+                outcome="skipped",
+                score=None,
+                duration_ms=0,
+                message=_skip_reason(rep),
+            )
+        )
+        return
+    if rep.when != "call":
         return
     if call.excinfo is not None and call.excinfo.typename in ("JudgeError", "TimeoutError"):
         # The judge failed to score (or timed out), which says nothing about the agent.
@@ -110,6 +125,12 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _skip_reason(rep: pytest.TestReport) -> str | None:
+    if isinstance(rep.longrepr, tuple):
+        return str(rep.longrepr[2]).removeprefix("Skipped: ")[:300]
+    return _first_line(rep.longreprtext)
+
+
 def _first_line(text: str) -> str | None:
     return text.strip().splitlines()[0][:300] if text.strip() else None
 
@@ -123,16 +144,18 @@ def _failure_message(rep: pytest.TestReport) -> str | None:
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     config = session.config
-    selected = [(c.id, c.category, c.endpoint) for c in map(_case_of, session.items) if c is not None]
+    cases = [c for c in map(_case_of, session.items) if c is not None]
+    selected = [(c.id, c.category, c.endpoint) for c in cases]
     results = with_unrun(config.stash.get(RESULTS_KEY, []), selected)
     if not results:
         return
     health = config.stash.get(HEALTH_KEY, {})
-    tier = (
-        "judge"
-        if "judge" in (config.option.markexpr or "") and "not judge" not in (config.option.markexpr or "")
-        else "deterministic"
-    )
+    if all(c.source for c in cases):
+        tier = "heldout"
+    elif "judge" in (config.option.markexpr or "") and "not judge" not in (config.option.markexpr or ""):
+        tier = "judge"
+    else:
+        tier = "deterministic"
     results_dir = Path(os.environ.get("GROUNDTRUTH_RESULTS_DIR", DEFAULT_RESULTS_DIR))
 
     report = Report(
@@ -153,6 +176,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
     lines = config.stash[REPORT_KEY]
     lines.extend(format_report(current, _display_path(path)))
+    if tier == "heldout":
+        # Held-out runs are compared with each other; this line puts them next to the main set.
+        main_path = previous_report(results_dir, path, "deterministic", current.get("model"))
+        gap = heldout_gap(load_report(main_path) if main_path else None, current)
+        if gap:
+            lines.append(gap)
     lines.extend(format_delta(delta, prev_path))
 
 

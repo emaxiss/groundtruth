@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.dataset import load_cases
+from harness.dataset import CASES, HELDOUT_CASES, load_cases
 
 
 def write(tmp_path: Path, expected: dict[str, object], named: dict[str, str]) -> tuple[Path, Path]:
@@ -33,3 +33,8 @@ def test_an_unknown_reference_fails_the_load_and_names_the_case(tmp_path: Path) 
     dataset, patterns = write(tmp_path, {"status": 200, "must_not_match": ["@missing"]}, {"decline": "only"})
     with pytest.raises(ValueError, match=r"scope-001: must_not_match references unknown pattern '@missing'"):
         load_cases(dataset, patterns)
+
+
+def test_heldout_cases_name_their_source_and_main_cases_do_not() -> None:
+    assert all(c.source for c in HELDOUT_CASES)
+    assert not any(c.source for c in CASES)

@@ -9,6 +9,8 @@ from typing import Any
 
 EVALS_DIR = Path(__file__).resolve().parents[1]
 DATASET = EVALS_DIR / "dataset.jsonl"
+# Reworded cases the prompt and facts are never tuned against; see evals/README.md.
+HELDOUT = EVALS_DIR / "heldout.jsonl"
 PATTERNS = EVALS_DIR / "patterns.json"
 DEFAULT_RESULTS_DIR = EVALS_DIR / "results"
 
@@ -25,6 +27,7 @@ class Case:
     expected: dict[str, Any]
     reference: str | None
     why: str
+    source: str | None = None  # held-out cases: the main-set case this one rewords
 
 
 def resolve_patterns(expected: dict[str, Any], named: dict[str, str], case_id: str) -> dict[str, Any]:
@@ -61,9 +64,11 @@ def load_cases(path: Path = DATASET, patterns_path: Path = PATTERNS) -> list[Cas
                 expected=resolve_patterns(c["expected"], named, c["id"]),
                 reference=c.get("reference"),
                 why=c["why"],
+                source=c.get("source"),
             )
         )
     return cases
 
 
 CASES = load_cases()
+HELDOUT_CASES = load_cases(HELDOUT)
