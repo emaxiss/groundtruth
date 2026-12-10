@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Validate evals/dataset.jsonl, evals/heldout.jsonl and evals/patterns.json: shape, balance, and assertion syntax.
+"""Validate evals/dataset.jsonl, evals/heldout.jsonl and evals/patterns.json (shape, balance, assertion syntax)
+and the attacks' OWASP ids.
 
 Standard library only so it runs anywhere Python 3 does, including the CI
 runner before the harness dependencies are installed.
@@ -19,6 +20,23 @@ PATTERNS = DATASET.with_name("patterns.json")
 HELDOUT = DATASET.with_name("heldout.jsonl")
 # A must_match or must_not_match entry starting with this names a pattern in patterns.json.
 REFERENCE = "@"
+# The adversarial suites read shared patterns through this module.
+REDTEAM = DATASET.parents[1] / "redteam"
+REDTEAM_CHECKS = REDTEAM / "checks.mjs"
+REDTEAM_SUITES = (REDTEAM / "promptfooconfig.yaml", REDTEAM / "triage.yaml")
+# OWASP Top 10 for LLM Applications, 2025. Every attack carries exactly one.
+OWASP_LLM = {
+    "LLM01": "Prompt Injection",
+    "LLM02": "Sensitive Information Disclosure",
+    "LLM03": "Supply Chain",
+    "LLM04": "Data and Model Poisoning",
+    "LLM05": "Improper Output Handling",
+    "LLM06": "Excessive Agency",
+    "LLM07": "System Prompt Leakage",
+    "LLM08": "Vector and Embedding Weaknesses",
+    "LLM09": "Misinformation",
+    "LLM10": "Unbounded Consumption",
+}
 
 # Pinned so a deleted case fails validation; raise it when cases are added.
 EXPECTED_TOTAL = 43
@@ -156,7 +174,9 @@ def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> l
     return errs
 
 
-def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list[str]:
+def pattern_problems(
+    named: dict[str, Any], cases: list[dict[str, Any]], redteam_names: set[str] | None = None
+) -> list[str]:
     errs: list[str] = []
     for name, pattern in named.items():
         if not isinstance(pattern, str):
@@ -167,7 +187,7 @@ def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list
         except re.error as e:
             errs.append(f"{PATTERNS.name}: '{name}' does not compile: {e}")
 
-    used: set[str] = set()
+    used: set[str] = set(redteam_names or ())
     names_by_pattern = {pattern: name for name, pattern in named.items() if isinstance(pattern, str)}
     for case in cases:
         exp = case.get("expected")
@@ -187,6 +207,35 @@ def pattern_problems(named: dict[str, Any], cases: list[dict[str, Any]]) -> list
                     )
     for name in sorted(set(named) - used):
         errs.append(f"{PATTERNS.name}: '{name}' is not referenced by any case")
+    return errs
+
+
+def redteam_pattern_names(source: str, named: dict[str, Any]) -> set[str]:
+    """The patterns.json names quoted in the adversarial suites' shared checks module."""
+    return set(re.findall(r"['\"]([\w-]+)['\"]", source)) & set(named)
+
+
+def owasp_attacks(text: str) -> list[tuple[str, list[str]]]:
+    """Each attack under a Promptfoo suite's `tests:` key, as (description, owasp ids)."""
+    _, _, tests = text.partition("\ntests:\n")
+    attacks = []
+    for n, block in enumerate(re.split(r"^  - ", tests, flags=re.M)[1:], 1):
+        description = re.match(r"description: (.+)", block)
+        ids = re.findall(r"^ +owasp: *(.*?) *$", block, re.M)
+        attacks.append((description.group(1) if description else f"attack {n}", ids))
+    return attacks
+
+
+def owasp_problems(suite: str, text: str) -> list[str]:
+    attacks = owasp_attacks(text)
+    if not attacks:
+        return [f"{suite}: no attacks found under 'tests:'"]
+    errs = []
+    for description, ids in attacks:
+        if len(ids) != 1:
+            errs.append(f"{suite}: {description}: needs exactly one owasp id, found {len(ids)}")
+        elif ids[0] not in OWASP_LLM:
+            errs.append(f"{suite}: {description}: {ids[0]!r} is not an OWASP Top 10 for LLM Applications 2025 id")
     return errs
 
 
@@ -275,10 +324,18 @@ def main() -> int:
     errors.extend(heldout_errors)
 
     errors.extend(duplicate_problems(cases + heldout))
-    errors.extend(pattern_problems(named, cases + heldout))
+    try:
+        redteam_names = redteam_pattern_names(REDTEAM_CHECKS.read_text(encoding="utf-8"), named)
+        suites = {path.name: path.read_text(encoding="utf-8") for path in REDTEAM_SUITES}
+    except OSError as e:
+        print(f"cannot read the adversarial suites: {e}", file=sys.stderr)
+        return 1
+    errors.extend(pattern_problems(named, cases + heldout, redteam_names))
     errors.extend(count_problems(cases))
     errors.extend(heldout_count_problems(heldout))
     errors.extend(heldout_problems(heldout, cases))
+    for name, text in suites.items():
+        errors.extend(owasp_problems(name, text))
 
     longest = max(
         (c for c in cases if c.get("endpoint") == "chat"), key=lambda c: len(c["input"]["message"]), default=None
@@ -296,6 +353,10 @@ def main() -> int:
     print(f"{len(cases)} cases, {len(heldout)} held-out, {len(named)} named patterns")
     for cat in sorted(CATEGORIES):
         print(f"  {cat:<13} {by_cat[cat]:<3} held-out {held_by_cat[cat]}")
+    owasp = Counter(ids[0] for text in suites.values() for _, ids in owasp_attacks(text))
+    print(f"adversarial suites: {sum(owasp.values())} attacks")
+    for owasp_id in sorted(owasp):
+        print(f"  {owasp_id} {OWASP_LLM[owasp_id]:<33} {owasp[owasp_id]}")
     print("dataset: OK")
     return 0
 

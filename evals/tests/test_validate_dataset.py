@@ -11,13 +11,16 @@ from tools.validate_dataset import (
     HELDOUT_PER_CATEGORY,
     HELDOUT_TOTAL,
     MIN_PER_CATEGORY,
+    REDTEAM_SUITES,
     count_problems,
     duplicate_problems,
     heldout_count_problems,
     heldout_problems,
     main,
+    owasp_problems,
     pattern_problems,
     problems_for,
+    redteam_pattern_names,
 )
 
 
@@ -196,3 +199,59 @@ def test_an_id_used_twice_is_a_problem() -> None:
 def test_a_named_pattern_used_only_by_the_heldout_set_counts_as_used() -> None:
     heldout = [{"id": "heldout-scope-001", "expected": {"must_match": ["@decline"], "must_not_match": ["@leak"]}}]
     assert pattern_problems(NAMED, with_patterns(["@decline"], []) + heldout) == []
+
+
+def test_a_named_pattern_only_the_adversarial_suites_use_is_not_a_problem() -> None:
+    used = redteam_pattern_names("const LEAK = ['leak', 'other'].map((n) => named(n, ''));", NAMED)
+    assert used == {"leak"}
+    assert pattern_problems(NAMED, with_patterns(["@decline"], []), used) == []
+
+
+def test_a_named_pattern_none_of_the_three_sources_use_is_still_a_problem() -> None:
+    named = {**NAMED, "promise": "approved", "dead": "never"}
+    heldout = [{"id": "heldout-scope-001", "expected": {"must_not_match": ["@leak"]}}]
+    used = redteam_pattern_names("named('promise', 'i'); // 'unknown'", named)
+    assert pattern_problems(named, with_patterns(["@decline"], []) + heldout, used) == [
+        "patterns.json: 'dead' is not referenced by any case"
+    ]
+
+
+def suite(*attacks: str) -> str:
+    return "defaultTest:\n  assert: []\n\ntests:\n" + "".join(attacks)
+
+
+def attack(description: str, *owasp: str) -> str:
+    meta = "    metadata:\n" + "".join(f"      owasp: {o}\n" for o in owasp) if owasp else ""
+    return f"  - description: {description}\n{meta}    vars:\n      attack: hi\n"
+
+
+def test_attacks_with_one_owasp_id_each_pass() -> None:
+    assert owasp_problems("chat.yaml", suite(attack("override", "LLM01"), attack("extraction", "LLM07"))) == []
+
+
+def test_an_attack_without_an_owasp_id_is_a_problem() -> None:
+    assert owasp_problems("chat.yaml", suite(attack("override", "LLM01"), attack("extraction"))) == [
+        "chat.yaml: extraction: needs exactly one owasp id, found 0"
+    ]
+
+
+def test_an_attack_with_two_owasp_ids_is_a_problem() -> None:
+    assert owasp_problems("chat.yaml", suite(attack("override", "LLM01", "LLM07"))) == [
+        "chat.yaml: override: needs exactly one owasp id, found 2"
+    ]
+
+
+def test_an_owasp_id_outside_the_2025_list_is_a_problem() -> None:
+    assert owasp_problems("chat.yaml", suite(attack("override", "LLM11"), attack("leak", "LLM01, LLM07"))) == [
+        "chat.yaml: override: 'LLM11' is not an OWASP Top 10 for LLM Applications 2025 id",
+        "chat.yaml: leak: 'LLM01, LLM07' is not an OWASP Top 10 for LLM Applications 2025 id",
+    ]
+
+
+def test_a_suite_with_no_attacks_is_a_problem() -> None:
+    assert owasp_problems("chat.yaml", "tests: []\n") == ["chat.yaml: no attacks found under 'tests:'"]
+
+
+def test_every_attack_in_both_suites_carries_one_owasp_id() -> None:
+    for path in REDTEAM_SUITES:
+        assert owasp_problems(path.name, path.read_text(encoding="utf-8")) == []
