@@ -30,7 +30,15 @@ class Case:
     source: str | None = None  # held-out cases: the main-set case this one rewords
 
 
-def resolve_patterns(expected: dict[str, Any], named: dict[str, str], case_id: str) -> dict[str, Any]:
+def named_regex(entry: str | dict[str, Any]) -> str:
+    """One patterns.json entry as a regex for the suites, which search with IGNORECASE.
+
+    A {"pattern": ..., "case_sensitive": true} entry switches that off for itself.
+    """
+    return entry if isinstance(entry, str) else f"(?-i:{entry['pattern']})"
+
+
+def resolve_patterns(expected: dict[str, Any], named: dict[str, Any], case_id: str) -> dict[str, Any]:
     resolved = dict(expected)
     for key in ("must_match", "must_not_match"):
         if key not in expected:
@@ -41,7 +49,7 @@ def resolve_patterns(expected: dict[str, Any], named: dict[str, str], case_id: s
                 name = entry[len(REFERENCE) :]
                 if name not in named:
                     raise ValueError(f"{case_id}: {key} references unknown pattern {entry!r}")
-                patterns.append(named[name])
+                patterns.append(named_regex(named[name]))
             else:
                 patterns.append(entry)
         resolved[key] = patterns

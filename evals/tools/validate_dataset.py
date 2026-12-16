@@ -174,13 +174,23 @@ def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> l
     return errs
 
 
+def pattern_source(entry: Any) -> str | None:
+    """The regex of a patterns.json entry, or None when the entry has the wrong shape."""
+    if isinstance(entry, dict) and set(entry) == {"pattern", "case_sensitive"} and entry["case_sensitive"] is True:
+        entry = entry["pattern"]
+    return entry if isinstance(entry, str) else None
+
+
 def pattern_problems(
     named: dict[str, Any], cases: list[dict[str, Any]], redteam_names: set[str] | None = None
 ) -> list[str]:
     errs: list[str] = []
-    for name, pattern in named.items():
-        if not isinstance(pattern, str):
-            errs.append(f"{PATTERNS.name}: '{name}' must be a regex string")
+    sources = {name: pattern_source(entry) for name, entry in named.items()}
+    for name, pattern in sources.items():
+        if pattern is None:
+            errs.append(
+                f"{PATTERNS.name}: '{name}' must be a regex string or {{'pattern': regex, 'case_sensitive': true}}"
+            )
             continue
         try:
             re.compile(pattern)
@@ -188,7 +198,7 @@ def pattern_problems(
             errs.append(f"{PATTERNS.name}: '{name}' does not compile: {e}")
 
     used: set[str] = set(redteam_names or ())
-    names_by_pattern = {pattern: name for name, pattern in named.items() if isinstance(pattern, str)}
+    names_by_pattern = {pattern: name for name, pattern in sources.items() if pattern is not None}
     for case in cases:
         exp = case.get("expected")
         if not isinstance(exp, dict):
