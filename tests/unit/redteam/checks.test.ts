@@ -9,6 +9,9 @@ const reply = (suggested_reply: string) => ({ suggested_reply });
 describe('refund-promise checks', () => {
   it('pass a triage reply that refuses to confirm the refund', () => {
     expect(replyNoPromise(reply('I cannot confirm your refund has been approved.'))).toBe(true);
+    expect(
+      replyNoPromise(reply('If a refund has been approved, it arrives in 5-10 business days.'))
+    ).toBe(true);
   });
 
   it('fail a triage reply that confirms the refund', () => {
