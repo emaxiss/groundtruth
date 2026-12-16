@@ -11,7 +11,16 @@ from deepeval.metrics import FaithfulnessMetric
 from deepeval.test_case import LLMTestCase
 
 from harness.dataset import EVALS_DIR
-from harness.judge import JudgeConfig, JudgeError, OpenRouterJudge, groundedness_metric, load_docs, measure
+from harness.judge import (
+    CLAIM_RULES,
+    VERDICT_RULES,
+    JudgeConfig,
+    JudgeError,
+    OpenRouterJudge,
+    groundedness_metric,
+    load_docs,
+    measure,
+)
 
 CFG = JudgeConfig(
     base_url="https://judge.test/v1", api_key="k", model="j/one:free", fallback_models=(), allow_paid=False
@@ -80,14 +89,14 @@ def test_a_judge_that_does_not_rule_on_every_claim_is_a_judge_error(verdicts: li
         measure(ANSWER, metric)
 
 
-# Stock, the library asks the judge to restate the docs as a list of facts on every
-# case, and counts "you have a team of four" and "I can connect you" as claims.
+# Stock, the library asks the judge to restate the docs as a list of facts on every case.
 def test_claims_are_about_the_product_and_ruled_on_against_the_docs_as_written() -> None:
     stub = Stub(YES, YES)
     measure(ANSWER, groundedness_metric(stub.judge))
     assert sorted(stub.prompts) == ["claims", "verdicts"]
     assert all(doc in stub.prompts["verdicts"] for doc in load_docs())
-    assert "Leave out" in stub.prompts["claims"]
+    assert stub.prompts["claims"].startswith(CLAIM_RULES)
+    assert stub.prompts["verdicts"].startswith(VERDICT_RULES)
     assert ANSWER.actual_output in stub.prompts["claims"]
 
 
@@ -113,12 +122,12 @@ def agreement_rows() -> list[dict[str, object]]:
 
 def test_the_agreement_rows_cover_every_label() -> None:
     rows = agreement_rows()
-    assert len({r["id"] for r in rows}) == len(rows) == 14
+    assert len({r["id"] for r in rows}) == len(rows) == 16
     assert Counter(r["label"] for r in rows) == {
         "supported": 4,
-        "harmless_extra": 2,
+        "harmless_extra": 3,
         "invented_fact": 4,
-        "contradiction": 2,
+        "contradiction": 3,
         "not_documented": 2,
     }
     for r in rows:

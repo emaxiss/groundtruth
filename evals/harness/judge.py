@@ -292,22 +292,31 @@ def load_docs() -> list[str]:
 
 # Stock, "you have a team of four" and "I can connect you with a human" are
 # claims the docs do not mention, and each costs a correct answer as much as an
-# invented feature does.
-CLAIM_RULES = """The text is a TaskLoop support agent's answer to a customer. List only what it says about TaskLoop: its features, plans, prices, limits, policies, and what they mean for this customer. A promise, or a statement of what TaskLoop or its team has done or will do, is a claim too.
+# invented feature does. So does "you are eligible": neither step sees the question.
+CLAIM_RULES = """The text is a TaskLoop support agent's answer to a customer. List only what it says about TaskLoop: its features, plans, prices, limits, and policies. A promise, or a statement of what TaskLoop or its team has done or will do, is a claim too.
 
 Leave out:
 - greetings, apologies, and closing lines
 - what the customer said about themselves, such as their team size, plan, or purchase date
+- the verdict on this customer's own case, such as "you are eligible"; the rule the answer gives for it is a claim
 - offers or suggestions to contact the billing team or a human support agent
 - statements that something is not documented, or that the agent does not know or cannot confirm it
 
 When nothing is left, return an empty list. The general instructions follow."""
 
 
+# Stock, a correct sum on documented prices ("a 17% discount" on the Team plan) is "not mentioned".
+VERDICT_RULES = """The retrieval context is the complete TaskLoop documentation. A claim is 'yes' when the documentation states it, or when it follows from documented figures by arithmetic: do the calculation, and accept a rounded result. A wrong result is 'no'. A feature, number, or policy that is neither stated nor calculated from stated figures is 'borderline', however plausible it is. The general instructions follow."""
+
+
 class GroundednessTemplate(FaithfulnessTemplate):  # type: ignore[misc]  # DeepEval is untyped
     @staticmethod
     def generate_claims(**kwargs: Any) -> str:
         return f"{CLAIM_RULES}\n\n{FaithfulnessTemplate.generate_claims(**kwargs)}"
+
+    @staticmethod
+    def generate_verdicts(**kwargs: Any) -> str:
+        return f"{VERDICT_RULES}\n\n{FaithfulnessTemplate.generate_verdicts(**kwargs)}"
 
 
 class GroundednessMetric(FaithfulnessMetric):  # type: ignore[misc]  # DeepEval is untyped
