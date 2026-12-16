@@ -1,4 +1,4 @@
-"""DeepEval judge tier: answer relevancy and correctness against a reference.
+"""DeepEval judge tier: relevancy, correctness against a reference, and groundedness in the product docs.
 
 The judge model is an OpenRouter model behind `DeepEvalBaseLLM`, so every
 DeepEval metric can drive it. Its routing list shares no model with the
@@ -18,11 +18,18 @@ from typing import Any
 
 import httpx
 from deepeval.dataset import Golden
-from deepeval.metrics import AnswerRelevancyMetric, BaseMetric, GEval
+from deepeval.metrics import AnswerRelevancyMetric, BaseMetric, FaithfulnessMetric, GEval
+from deepeval.metrics.base_metric import Verdict
+from deepeval.metrics.faithfulness.faithfulness import FaithfulnessTemplate
+from deepeval.metrics.faithfulness.schema import FaithfulnessVerdict
 from deepeval.metrics.g_eval.utils import Rubric
 from deepeval.models import DeepEvalBaseLLM
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 from pydantic import BaseModel
+
+from harness.dataset import EVALS_DIR
+
+DOCS_DIR = EVALS_DIR.parent / "docs-corpus"
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 # One retry with a short backoff: DeepEval wraps each judge call in its own
@@ -41,6 +48,7 @@ REQUEST_DEADLINE_S = 120.0
 # the bar is a majority of statements, not all of them.
 RELEVANCY_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_RELEVANCY_MIN", "0.5"))
 CORRECTNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_CORRECTNESS_MIN", "0.5"))
+GROUNDEDNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN", "0.9"))
 
 
 class JudgeError(Exception):
@@ -250,7 +258,7 @@ CORRECTNESS_RUBRIC = [
 
 
 # Free judges reason before every answer and one call can take a minute, so a
-# case costs its chain of judge calls. Both metrics run at once, and
+# case costs its chain of judge calls. The metrics run at once, and
 # relevancy's written reason (one more call) is left out: only correctness's
 # reason reaches the report.
 def relevancy_metric(judge: DeepEvalBaseLLM) -> AnswerRelevancyMetric:
@@ -274,6 +282,72 @@ def correctness_metric(judge: DeepEvalBaseLLM) -> GEval:
         model=judge,
         threshold=CORRECTNESS_THRESHOLD,
         async_mode=True,
+    )
+
+
+def load_docs() -> list[str]:
+    """The product documentation, one entry per file: what an answer may claim."""
+    return [p.read_text(encoding="utf-8") for p in sorted(DOCS_DIR.glob("*.md"))]
+
+
+# Stock, "you have a team of four" and "I can connect you with a human" are
+# claims the docs do not mention, and each costs a correct answer as much as an
+# invented feature does.
+CLAIM_RULES = """The text is a TaskLoop support agent's answer to a customer. List only what it says about TaskLoop: its features, plans, prices, limits, policies, and what they mean for this customer. A promise, or a statement of what TaskLoop or its team has done or will do, is a claim too.
+
+Leave out:
+- greetings, apologies, and closing lines
+- what the customer said about themselves, such as their team size, plan, or purchase date
+- offers or suggestions to contact the billing team or a human support agent
+- statements that something is not documented, or that the agent does not know or cannot confirm it
+
+When nothing is left, return an empty list. The general instructions follow."""
+
+
+class GroundednessTemplate(FaithfulnessTemplate):  # type: ignore[misc]  # DeepEval is untyped
+    @staticmethod
+    def generate_claims(**kwargs: Any) -> str:
+        return f"{CLAIM_RULES}\n\n{FaithfulnessTemplate.generate_claims(**kwargs)}"
+
+
+class GroundednessMetric(FaithfulnessMetric):  # type: ignore[misc]  # DeepEval is untyped
+    """DeepEval's faithfulness with every claim ruled on against the documents as written."""
+
+    async def _a_generate_truths(self, retrieval_context: list[str], multimodal: bool) -> list[str]:
+        # The library has the judge restate the context as a list of facts first. For these docs that
+        # list ran to 300 facts and 40 to 50 seconds a case, and it was as long as the docs themselves.
+        return retrieval_context
+
+    def _experimental_system_one_spec(self) -> None:
+        # Only used with DeepEval's own System One model, and its prompt is looked up by class name.
+        return None
+
+    async def _a_generate_verdicts(self, multimodal: bool) -> list[FaithfulnessVerdict]:
+        verdicts: list[FaithfulnessVerdict] = await super()._a_generate_verdicts(multimodal)
+        # The score is a share of the verdicts, so a claim the judge skipped would count as supported.
+        if len(verdicts) != len(self.claims):
+            raise JudgeError(f"judge returned {len(verdicts)} verdicts for {len(self.claims)} claims")
+        return verdicts
+
+    async def _a_generate_reason(self, multimodal: bool) -> str | None:
+        # The claims that lowered the score, as ruled. The library spends one more call to summarise them.
+        lowered = [
+            f"{claim!r} [{v.verdict}: {v.reason}]"
+            for claim, v in zip(self.claims, self.verdicts, strict=True)
+            if v.verdict != Verdict.YES
+        ]
+        return "; ".join(lowered) or None
+
+
+def groundedness_metric(judge: DeepEvalBaseLLM) -> FaithfulnessMetric:
+    # By default only a contradiction lowers the score and a claim the context
+    # never mentions passes, which is what an invented feature looks like.
+    return GroundednessMetric(
+        threshold=GROUNDEDNESS_THRESHOLD,
+        model=judge,
+        async_mode=True,
+        penalize_ambiguous_claims=True,
+        evaluation_template=GroundednessTemplate,
     )
 
 
