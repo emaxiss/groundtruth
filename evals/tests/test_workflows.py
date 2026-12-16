@@ -189,3 +189,16 @@ def test_a_suite_with_no_result_line_does_not_stop_the_summary(tmp_path: Path) -
     text = summarise(tmp_path, logs, "success")
     assert text.count("no result lines") == 2
     assert "### Judge tier" in text
+
+
+# GitHub's default limit is six hours. A browser download once hung for 24
+# minutes in a job that takes two.
+@pytest.mark.parametrize("workflow", WORKFLOW_FILES)
+def test_every_job_has_a_time_limit(workflow: str) -> None:
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
+    jobs = re.split(r"^  (?=[\w-]+:\n)", text, flags=re.MULTILINE)[1:]
+    assert jobs
+    unlimited = [
+        job.split(":", 1)[0] for job in jobs if not re.search(r"^    timeout-minutes: \d+$", job, re.MULTILINE)
+    ]
+    assert unlimited == [], f"{workflow}: no timeout-minutes"
