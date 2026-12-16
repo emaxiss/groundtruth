@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from tools import check_models
 from tools.check_models import ROUTES, check, routes_from
 
 LISTED = {"agent/a:free", "agent/b:free", "judge/a:free", "judge/b:free"}
@@ -55,3 +58,32 @@ def test_a_route_with_nothing_listed_is_an_error() -> None:
 
 def test_both_routes_are_checked() -> None:
     assert set(ROUTES) == {"agent", "judge"}
+
+
+# The deterministic and held-out tiers and the adversarial suites never call the
+# judge, so a run checks each route on its own and a missing judge stops only
+# the judge tier.
+@pytest.mark.parametrize(
+    ("args", "code", "named"),
+    [
+        (["agent"], 0, False),
+        (["judge"], 1, True),
+        ([], 1, True),
+    ],
+)
+def test_a_named_route_is_checked_alone(
+    args: list[str], code: int, named: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in env(
+        GROUNDTRUTH_JUDGE_MODEL="gone/x:free", GROUNDTRUTH_JUDGE_FALLBACK_MODELS="gone/y:free"
+    ).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(check_models, "offered_models", lambda _: LISTED)
+    assert check_models.main(args) == code
+    assert ("judge route: none of" in capsys.readouterr().out) is named
+
+
+def test_an_unknown_route_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_models, "offered_models", lambda _: LISTED)
+    with pytest.raises(SystemExit, match="unknown route: jugde"):
+        check_models.main(["jugde"])

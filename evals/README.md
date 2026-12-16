@@ -94,6 +94,8 @@ pnpm evals:deterministic                   # pytest evals -m "not judge and not 
 
 Against a live provider, set `GROUNDTRUTH_EVAL_DELAY_MS` to space the requests; `3500` keeps a run under the free tier's per-minute ceiling. A 429 is retried with backoff (or the `Retry-After` value) up to three times, then raised as `RateLimited`, a distinct outcome from a failed assertion. A daily-cap 429 is raised immediately since waiting would not clear it. A client read timeout, or a 502, 503, or 504 (every model in the app's routing list failed upstream or timed out) is retried the same way, then raised as `ProviderUnavailable` and recorded as `unavailable`.
 
+When three case runs are throttled or unavailable with nothing scored in between, the provider is down and the tier stops. A hanging provider costs 264 seconds per case, so three take 13 of the 19 minutes the weekly run gives the deterministic tier. The cases it never reached are recorded as `skipped` with the reason, and the report prints it on a `stopped early:` line. This holds for the deterministic, held-out, and judge tiers. A case the judge could not score neither counts nor resets the count. With `GROUNDTRUTH_EVAL_REPEATS` each attempt is one run, and the three must cover at least two cases, so one case the provider always drops does not stop the tier.
+
 ```bash
 GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:deterministic
 ```
@@ -222,6 +224,7 @@ The JSON carries the same numbers plus one entry per case:
 | `model`, `fake_llm`, `paid_models_allowed` | Copied from `/api/health` so a report says what it measured.                                                                               |
 | `prompt_hash`                              | From `/api/health`: the first 12 hex characters of a sha256 over the chat and triage system prompts, grounding block included.             |
 | `commit`                                   | `GROUNDTRUTH_COMMIT` if set, else `GITHUB_SHA`, else `git rev-parse HEAD` of the harness checkout, else `null`.                            |
+| `stopped_early`                            | Why the tier stopped before its last case when the provider was down, else `null`.                                                         |
 | `cases[]`                                  | `id`, `category`, `endpoint`, `outcome`, `score`, `duration_ms`, `served_model`, and the assertion `message` on failure.                   |
 | `cases[].outcome`                          | `passed`, `failed`, `rate_limited`, `unavailable`, or `skipped`. Only the first two are scored.                                            |
 | `cases[].score`                            | `1.0` or `0.0` on the deterministic tier; the correctness score on the judge tier.                                                         |
@@ -231,7 +234,7 @@ The JSON carries the same numbers plus one entry per case:
 
 The baseline is the most recent report with the same tier and the same model, so a fake-mode run is never compared with a live one. The delta compares case ids present in both runs: `new_failures` (passed then failed), `fixed` (failed then passed), `still_failing`, and the pass-rate change overall and per category. Cases added or removed between runs are listed separately and never counted as a change. A single pass rate says little; the delta says what the last edit cost. Two saved reports can be compared directly: `python3 evals/harness/report.py <previous.json> <current.json>` prints the same summary and delta for any pair, and `examples/` holds the pair the top-level README walks through.
 
-A fresh CI runner has no earlier report, so the weekly live workflow first downloads the reports of its last successful run and its delta is against that week. The pull request workflow (`prompt-evals.yml`) runs this dataset against the base build and the head build into separate folders and compares the pair with `report.py`. Its gate is `regression_gate_failure` in `harness/report.py`: a case that passed on the base and failed on the head fails the run, a case that failed on both is listed but does not, a throttled or unavailable case is never a regression, and either side scoring under half its cases fails the run.
+A fresh CI runner has no earlier report, so the weekly live workflow first downloads the reports of its last successful run and its delta is against that week. The pull request workflow (`prompt-evals.yml`) runs this dataset against the base build and the head build into separate folders and compares the pair with `report.py`. Its gate is `regression_gate_failure` in `harness/report.py`: a case that passed on the base and failed on the head fails the run, a case that failed on both is listed but does not, a throttled or unavailable case is never a regression, and either side scoring under half its cases or stopping early fails the run. The weekly gate, `gate_failure`, fails on any failed case, on under half the cases scored, and on an early stop.
 
 ## Validation
 
@@ -249,4 +252,6 @@ Checks the count, unique ids, six-per-category balance, id prefixes, input limit
 pnpm evals:models
 ```
 
-Free models are retired without notice. This checks every configured model (the agent and judge routes, from the same variables the app reads) against the provider's public model list. A route with none of its models offered is an error and stops the live run before it starts; a missing model with another one still offered on its route is a warning. The live workflow runs it first.
+Free models are retired without notice. This checks every configured model (the agent and judge routes, from the same variables the app reads) against the provider's public model list. A route with none of its models offered is an error; a missing model with another one still offered on its route is a warning. `pnpm evals:models agent` or `pnpm evals:models judge` checks one route.
+
+Both live workflows check the agent route first and stop if it has no model left, since nothing could be measured. The weekly run then checks the judge route on its own: with no judge left it skips the judge tier, runs everything else, says so in the summary, and ends red until the models are replaced. The pull request workflow never uses the judge and does not check it.

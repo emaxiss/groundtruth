@@ -13,10 +13,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The slowest job usually takes two minutes. Without a limit a hung download
+# runs for GitHub's default of six hours.
 jobs:
   app:
     name: app (lint, typecheck, unit coverage, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -69,6 +72,7 @@ jobs:
     name: contract (API over HTTP, fake-LLM)
     needs: app
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -102,6 +106,7 @@ jobs:
     name: e2e (Chromium, Firefox, WebKit, mobile; axe)
     needs: app
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -136,6 +141,7 @@ jobs:
     name: redteam (Promptfoo adversarial suite, fake-LLM)
     needs: app
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -179,6 +185,7 @@ jobs:
     name: evals (harness lint, types, coverage; deterministic tier)
     needs: app
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

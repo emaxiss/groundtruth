@@ -43,6 +43,7 @@ class Report:
     commit: str | None  # the commit the app was built from, when known
     prompt_hash: str | None  # from /api/health: changes when the system prompts or the grounding block change
     cases: list[CaseResult]
+    stopped_early: str | None = None  # why the tier left cases unrun, when the provider was down
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)
     totals: dict[str, Any] = field(default_factory=dict)
 
@@ -104,12 +105,41 @@ def _verdict(scored: int, passes: int) -> str | None:
     return "passed" if passes == scored else "failed"
 
 
-def with_unrun(results: list[CaseResult], selected: list[tuple[str, str, str]]) -> list[CaseResult]:
+# Unanswered case runs in a row before a tier stops asking. One against a
+# provider that hangs costs 264 s of timeouts and retries, so three take 13 of
+# the deterministic tier's 19 minutes and four would take nearly all of them.
+PROVIDER_DOWN_AFTER = 3
+
+
+def provider_down(results: list[CaseResult]) -> str | None:
+    """Why a tier should stop calling the provider after `results`, or None to go on.
+
+    `results` holds every run so far, in order. A scored one resets the count; a
+    skipped one (the judge gave no score) neither counts nor resets. Repeats of
+    a single case are not enough: that case may be the problem.
+    """
+    unanswered: list[str] = []
+    for r in reversed(results):
+        if r.outcome in ("passed", "failed"):
+            break
+        if r.outcome in ("rate_limited", "unavailable"):
+            unanswered.append(r.id)
+    if len(unanswered) < PROVIDER_DOWN_AFTER or len(set(unanswered)) < 2:
+        return None
+    return f"{len(unanswered)} case runs were rate limited or unavailable with nothing scored in between"
+
+
+def with_unrun(
+    results: list[CaseResult],
+    selected: list[tuple[str, str, str]],
+    reason: str = "the tier stopped before this case",
+) -> list[CaseResult]:
     """`results` plus a skipped result for every selected case that never reported.
 
     `selected` holds (id, category, endpoint) for each case the run was asked to
-    run. A tier stopped by its time limit writes what it has; counting the cases
-    it never reached keeps a run cut short from reading as a clean pass.
+    run. A tier stopped by its time limit, or because the provider was down,
+    writes what it has; counting the cases it never reached keeps a run cut
+    short from reading as a clean pass.
     """
     seen = {r.id for r in results}
     missing: dict[str, tuple[str, str]] = {}
@@ -124,7 +154,7 @@ def with_unrun(results: list[CaseResult], selected: list[tuple[str, str, str]]) 
             outcome="skipped",
             score=None,
             duration_ms=0,
-            message="not run: the tier stopped before this case",
+            message=f"not run: {reason}",
         )
         for id, (category, endpoint) in missing.items()
     ]
@@ -268,6 +298,8 @@ def format_report(report: dict[str, Any], path: Path) -> list[str]:
     if report.get("commit") or report.get("prompt_hash"):
         commit = (report.get("commit") or "unknown")[:7]
         lines.append(f"commit: {commit} · prompt: {report.get('prompt_hash') or 'unknown'}")
+    if report.get("stopped_early"):
+        lines.append(f"stopped early: {report['stopped_early']}")
     for cat, s in report["categories"].items():
         lines.append(f"  {cat:<13} {s['passed']}/{s['scored']:<3} {_pct(s['pass_rate'])}")
     unstable = unstable_cases(report["cases"])
@@ -345,7 +377,11 @@ MIN_SCORED_SHARE = 0.5
 
 
 def gate_failure(report: dict[str, Any]) -> str | None:
-    """Why a live run should fail, or None when it passes."""
+    """Why a live run should fail, or None when it passes.
+
+    A run that stopped early fails however much it scored: the provider may
+    have come back, and a case that never ran may be the one that fails.
+    """
     totals = report["totals"]
     if not totals["total"]:
         return "no cases ran"
@@ -356,6 +392,8 @@ def gate_failure(report: dict[str, Any]) -> str | None:
             f"{totals['scored']} of {totals['total']} cases were scored; "
             "the rest were rate limited, unavailable, or skipped"
         )
+    if report.get("stopped_early"):
+        return f"stopped early: {report['stopped_early']}"
     return None
 
 
@@ -366,7 +404,8 @@ def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str |
     A case that passed on the base and failed on the head is a regression. A
     case that failed on both is the base's problem, not the change's, and a
     throttled or unavailable case on either side is the provider's. Either
-    side scoring under half its cases measured too little to compare.
+    side scoring under half its cases, or stopping early, measured too little
+    to compare.
     """
     reasons = []
     for side, report in (("base", base), ("head", head)):
@@ -378,6 +417,8 @@ def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str |
                 f"{side}: {totals['scored']} of {totals['total']} cases were scored; "
                 "the rest were rate limited, unavailable, or skipped"
             )
+        elif report.get("stopped_early"):
+            reasons.append(f"{side}: stopped early: {report['stopped_early']}")
     before = {c["id"]: c["outcome"] for c in base["cases"]}
     regressed = sorted(c["id"] for c in head["cases"] if c["outcome"] == "failed" and before.get(c["id"]) == "passed")
     if regressed:

@@ -22,16 +22,19 @@ from harness.report import (
     heldout_gap,
     load_report,
     previous_report,
+    provider_down,
     with_unrun,
     write_report,
 )
 
 # Every parametrised case records an outcome. At session end the outcomes are
 # written to evals/results/<timestamp>.json and compared with the previous run
-# of the same tier and model.
+# of the same tier and model. When the provider stops answering, the session
+# stops early and the cases it never reached are written as not run.
 
 RESULTS_KEY = pytest.StashKey[list[CaseResult]]()
 REPORT_KEY = pytest.StashKey[list[str]]()
+STOPPED_KEY = pytest.StashKey[str]()
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -108,6 +111,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
             scores=props.get("scores"),
         )
     )
+    reason = provider_down(item.config.stash[RESULTS_KEY])
+    if reason:
+        item.config.stash[STOPPED_KEY] = reason
+        item.session.shouldstop = f"stopped early: {reason}"
 
 
 def _case_of(item: pytest.Item) -> Case | None:
@@ -146,7 +153,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     config = session.config
     cases = [c for c in map(_case_of, session.items) if c is not None]
     selected = [(c.id, c.category, c.endpoint) for c in cases]
-    results = with_unrun(config.stash.get(RESULTS_KEY, []), selected)
+    ran = config.stash.get(RESULTS_KEY, [])
+    stopped = config.stash.get(STOPPED_KEY, None)
+    results = with_unrun(ran, selected, stopped) if stopped else with_unrun(ran, selected)
     if not results:
         return
     health = config.stash.get(HEALTH_KEY, {})
@@ -168,6 +177,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         commit=commit(),
         prompt_hash=health.get("prompt_hash"),
         cases=collapse_attempts(results),
+        # A provider down only for the last cases cut nothing.
+        stopped_early=stopped if len(results) > len(ran) else None,
     )
     path = write_report(report, results_dir)
     current = load_report(path)
