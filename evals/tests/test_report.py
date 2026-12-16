@@ -19,6 +19,7 @@ from harness.report import (
     gate_failure,
     heldout_gap,
     previous_report,
+    provider_down,
     redteam_gate_failure,
     regression_gate_failure,
     served_models,
@@ -260,6 +261,79 @@ def test_a_run_stopped_early_fails_the_gate() -> None:
     assert cases[-1].outcome == "skipped" and cases[-1].message == "not run: the tier stopped before this case"
     reason = gate_failure({"totals": summarize(cases)})
     assert reason == "7 of 36 cases were scored; the rest were rate limited, unavailable, or skipped"
+
+
+# A provider that stopped answering costs about four minutes of retries per
+# case. After a few unanswered cases in a row the tier stops asking.
+def down(*runs: str) -> str | None:
+    """`provider_down` after these runs, each written as `case:outcome`."""
+    return provider_down([case(id, "edge", outcome) for id, outcome in (r.split(":") for r in runs)])
+
+
+def test_three_unanswered_cases_in_a_row_stop_the_tier() -> None:
+    assert down("a:passed", "b:unavailable", "c:rate_limited") is None
+    assert down("a:passed", "b:unavailable", "c:rate_limited", "d:unavailable") == (
+        "3 case runs were rate limited or unavailable with nothing scored in between"
+    )
+
+
+@pytest.mark.parametrize("outcome", ["passed", "failed"])
+def test_one_scored_case_resets_the_count(outcome: str) -> None:
+    runs = ["a:unavailable", "b:unavailable", f"c:{outcome}", "d:unavailable", "e:unavailable"]
+    assert down(*runs) is None
+    assert down(*runs, "f:unavailable") is not None
+
+
+# The agent answered but the judge did not produce a score: no outage, no reset.
+def test_a_skipped_case_neither_counts_nor_resets() -> None:
+    assert down("a:skipped", "b:skipped", "c:skipped") is None
+    assert down("a:unavailable", "b:unavailable", "c:skipped") is None
+    assert down("a:unavailable", "b:unavailable", "c:skipped", "d:unavailable") is not None
+
+
+# With repeats, one case the provider always drops is that case's problem. It
+# also means a case cut off between two attempts has no scored one, so it can
+# never pass on part of its attempts.
+def test_repeats_of_one_case_do_not_stop_the_tier() -> None:
+    assert down(*["a:unavailable"] * 5) is None
+    assert down(*["a:unavailable"] * 3, "b:unavailable") is not None
+
+
+def stopped_early(passed: int, unavailable: int, unrun: int) -> dict:
+    ran = [case(f"p{i}", "edge", "passed") for i in range(passed)]
+    ran += [case(f"u{i}", "edge", "unavailable") for i in range(unavailable)]
+    selected = [(c.id, "edge", "chat") for c in ran] + [(f"n{i}", "edge", "chat") for i in range(unrun)]
+    r = report(with_unrun(ran, selected, "the provider was down"))
+    return as_dict(replace(r, stopped_early="the provider was down"))
+
+
+def test_the_cases_an_early_stop_never_reached_say_why() -> None:
+    r = stopped_early(passed=1, unavailable=3, unrun=2)
+    assert r["cases"][-1]["outcome"] == "skipped"
+    assert r["cases"][-1]["message"] == "not run: the provider was down"
+    assert "stopped early: the provider was down" in format_report(r, Path("x.json"))
+
+
+def test_a_run_that_finished_has_no_stopped_early_line() -> None:
+    r = as_dict(report([case("a", "edge", "passed")]))
+    assert not any(line.startswith("stopped early") for line in format_report(r, Path("x.json")))
+
+
+# The provider may come back after the stop, and a case that never ran may be
+# the one that fails. Even with most cases scored, the run did not pass.
+def test_an_early_stop_never_passes_a_gate() -> None:
+    thin, most = stopped_early(4, 3, 36), stopped_early(30, 3, 10)
+    full = as_dict(report([case(f"p{i}", "edge", "passed") for i in range(43)]))
+    assert gate_failure(thin) == "4 of 43 cases were scored; the rest were rate limited, unavailable, or skipped"
+    assert gate_failure(most) == "stopped early: the provider was down"
+    assert regression_gate_failure(most, full) == "base: stopped early: the provider was down"
+    assert regression_gate_failure(full, most) == "head: stopped early: the provider was down"
+
+
+def test_a_failure_before_an_early_stop_is_still_named() -> None:
+    r = stopped_early(30, 3, 10)
+    r["totals"]["failed"], r["totals"]["scored"] = 1, 31
+    assert gate_failure(r) == "1 of 31 scored cases failed"
 
 
 def test_a_case_that_ran_is_never_added_again() -> None:
