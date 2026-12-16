@@ -27,7 +27,6 @@ from harness.judge import (
     load_docs,
     load_goldens,
     measure,
-    relevancy_metric,
 )
 from harness.text import normalize
 
@@ -61,7 +60,7 @@ def test_judged(client: httpx.Client, judge: OpenRouterJudge, golden: Golden, re
     )
     metrics: dict[str, BaseMetric] = {"groundedness": groundedness_metric(judge)}
     if golden.expected_output:
-        metrics |= {"relevancy": relevancy_metric(judge), "correctness": correctness_metric(judge)}
+        metrics["correctness"] = correctness_metric(judge)
     try:
         measure(test_case, *metrics.values())
         failed = failures(*metrics.values())

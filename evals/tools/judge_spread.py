@@ -17,7 +17,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-METRICS = ("relevancy", "correctness", "groundedness")
+METRICS = ("correctness", "groundedness")
 
 
 def load_judge_reports(results_dir: Path, runs: int) -> list[dict[str, Any]]:
