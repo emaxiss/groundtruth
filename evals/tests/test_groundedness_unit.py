@@ -20,6 +20,7 @@ from harness.judge import (
     JudgeConfig,
     JudgeError,
     OpenRouterJudge,
+    failures,
     groundedness_metric,
     load_docs,
     measure,
@@ -74,6 +75,17 @@ def test_a_claim_the_docs_never_mention_lowers_the_score() -> None:
     assert metric.reason == (
         "'Team includes a time tracker.' [borderline: The documentation does not mention a time tracker.]"
     )
+
+
+# The score is a share, so a lower bar would let one invented fact through in a long answer.
+def test_one_unsupported_claim_fails_however_long_the_answer_is() -> None:
+    stub = Stub(*[YES] * 11, NOT_MENTIONED)
+    stub.replies["claims"] = {"claims": [f"Fact {i}." for i in range(12)]}
+    metric = groundedness_metric(stub.judge)
+    measure(ANSWER, metric)
+    assert metric.score == pytest.approx(11 / 12)
+    [failure] = failures(metric)
+    assert "Fact 11." in failure
 
 
 def test_an_answer_the_docs_support_scores_one() -> None:

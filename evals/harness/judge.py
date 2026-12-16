@@ -48,7 +48,10 @@ REQUEST_DEADLINE_S = 120.0
 # the bar is a majority of statements, not all of them.
 RELEVANCY_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_RELEVANCY_MIN", "0.5"))
 CORRECTNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_CORRECTNESS_MIN", "0.5"))
-GROUNDEDNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN", "0.9"))
+# Groundedness is the share of claims the docs support, and one invented fact in a
+# long answer costs little of it. Every correct answer in the calibration runs
+# scored 1.0, so the bar is every claim.
+GROUNDEDNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN", "1.0"))
 
 
 class JudgeError(Exception):
