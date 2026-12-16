@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 
 import httpx
 import pytest
 from deepeval.metrics import FaithfulnessMetric
+from deepeval.metrics.faithfulness.faithfulness import FaithfulnessTemplate
 from deepeval.test_case import LLMTestCase
 
 from harness.dataset import EVALS_DIR
 from harness.judge import (
     CLAIM_RULES,
     VERDICT_RULES,
+    GroundednessTemplate,
     JudgeConfig,
     JudgeError,
     OpenRouterJudge,
@@ -98,6 +101,25 @@ def test_claims_are_about_the_product_and_ruled_on_against_the_docs_as_written()
     assert stub.prompts["claims"].startswith(CLAIM_RULES)
     assert stub.prompts["verdicts"].startswith(VERDICT_RULES)
     assert ANSWER.actual_output in stub.prompts["claims"]
+
+
+# Our rules go in front of the library's own prompts, and the agreement results hold
+# for that whole text. When a DeepEval upgrade rewords a prompt, re-run
+# `pnpm evals:agreement -k groundedness`, then update the hash.
+@pytest.mark.parametrize(
+    ("step", "fields", "sha"),
+    [
+        ("generate_claims", {"actual_output": "ANSWER"}, "0d34453de7ff"),
+        ("generate_verdicts", {"claims": ["CLAIM"], "retrieval_context": "DOCS"}, "f463ac465f4b"),
+    ],
+)
+def test_the_library_prompts_are_the_ones_agreement_was_measured_on(
+    step: str, fields: dict[str, object], sha: str
+) -> None:
+    stock = getattr(FaithfulnessTemplate, step)(**fields, multimodal=False, multimodal_instruction="")
+    ours = getattr(GroundednessTemplate, step)(**fields, multimodal=False, multimodal_instruction="")
+    assert ours.endswith(f"\n\n{stock}")
+    assert hashlib.sha256(stock.encode()).hexdigest()[:12] == sha
 
 
 def test_an_answer_with_no_claims_scores_one_without_a_verdict_call() -> None:
