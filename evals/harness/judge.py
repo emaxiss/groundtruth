@@ -327,7 +327,7 @@ class GroundednessMetric(FaithfulnessMetric):  # type: ignore[misc]  # DeepEval 
 
     async def _a_generate_truths(self, retrieval_context: list[str], multimodal: bool) -> list[str]:
         # The library has the judge restate the context as a list of facts first. For these docs that
-        # list ran to 300 facts and 40 to 50 seconds a case, and it was as long as the docs themselves.
+        # list ran to about 300 facts and 45 seconds a case, and it was as long as the docs themselves.
         return retrieval_context
 
     def _experimental_system_one_spec(self) -> None:

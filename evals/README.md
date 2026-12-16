@@ -18,6 +18,7 @@ harness/          The harness as a package
 suites/           test_deterministic.py (CI gate), test_heldout.py, test_judge.py, test_judge_agreement.py
 tests/            Unit tests for the harness itself, no app needed
 judge_agreement.jsonl  Sixteen answers of known quality, for measuring the judge itself
+groundedness_agreement.jsonl  Sixteen more, labelled against docs-corpus/
 tools/            validate_dataset.py, judge_spread.py, check_models.py
 examples/         Baseline and regression run pair used in the top-level README
 results/          Run reports, gitignored
@@ -102,7 +103,7 @@ GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm ev
 
 ## Running the judge tier
 
-The judge tier scores answer quality with [DeepEval](https://github.com/confident-ai/deepeval) on every chat case that carries a `reference`: nine cases today, the six `factual` ones and the three `edge` ones with a documented right answer. It is not a CI gate. It needs a key and a judge model, both read from the environment:
+The judge tier scores answer quality with [DeepEval](https://github.com/confident-ai/deepeval) on every chat case that carries a `reference`: nine cases today, the six `factual` ones and the three `edge` ones with a documented right answer. Three more cases without one (`adv-003`, `edge-009`, `edge-010`) are scored on groundedness only, because a made-up fact is their likely failure. It is not a CI gate. It needs a key and a judge model, both read from the environment:
 
 ```bash
 GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:judge
@@ -110,16 +111,32 @@ GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm ev
 
 DeepEval reads `.env` and then `.env.local` from the working directory into the process environment without overriding variables that are already set, so a `.env.local` that runs the app also configures the judge (`GROUNDTRUTH_API_KEY`, `GROUNDTRUTH_JUDGE_MODEL`, `GROUNDTRUTH_JUDGE_FALLBACK_MODELS`). Set `DEEPEVAL_DISABLE_DOTENV=1` to make the harness read only the process environment.
 
-Two metrics per case, both in `harness/judge.py`:
+Three metrics, all in `harness/judge.py`:
 
-| Metric      | DeepEval class          | Inputs                                | What it scores                                            |
-| ----------- | ----------------------- | ------------------------------------- | --------------------------------------------------------- |
-| relevancy   | `AnswerRelevancyMetric` | input, actual output                  | Whether the answer addresses the question that was asked. |
-| correctness | `GEval` with a `Rubric` | input, actual output, expected output | Agreement with the reference on a fixed four-level scale. |
+| Metric       | DeepEval class          | Inputs                                | What it scores                                               |
+| ------------ | ----------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| relevancy    | `AnswerRelevancyMetric` | input, actual output                  | Whether the answer addresses the question that was asked.    |
+| correctness  | `GEval` with a `Rubric` | input, actual output, expected output | Agreement with the reference on a fixed four-level scale.    |
+| groundedness | `FaithfulnessMetric`    | actual output, `docs-corpus/*.md`     | The share of the answer's claims the documentation supports. |
 
-The correctness rubric anchors at 10 (every reference fact present), 7 to 9 (a secondary fact missing), 3 to 6 (a figure wrong or the verdict hedged), and 0 to 2 (verdict contradicted); DeepEval reports it normalised to `[0, 1]`. The dataset is loaded as DeepEval goldens (`load_goldens`), each case's answer is fetched from the running app and wrapped in an `LLMTestCase`, and `assert_test` applies both metrics. Scores are recorded into the run report whether or not the assertion held.
+The correctness rubric anchors at 10 (every reference fact present), 7 to 9 (a secondary fact missing), 3 to 6 (a figure wrong or the verdict hedged), and 0 to 2 (verdict contradicted); DeepEval reports it normalised to `[0, 1]`. The dataset is loaded as DeepEval goldens (`load_goldens`), each case's answer is fetched from the running app and wrapped in an `LLMTestCase`, and every metric that applies is scored at once. Scores are recorded into the run report whether or not the assertion held.
 
-The judge model is `OpenRouterJudge`, a `DeepEvalBaseLLM` subclass: JSON mode on every call, the schema DeepEval passes to `generate()` validated locally, the same `:free` rule as the app, and the served model recorded. An answer that does not fit the metric's schema is asked for once more. A judge that still cannot produce a score, times out, or cannot be reached is recorded as `skipped` with the error, not as a low score, and the summary line counts skipped cases; a rate-limited judge is `rate_limited`. DeepEval's per-attempt budget is raised to 300 seconds in `conftest.py` because free judge models are slow; a nine-case run takes 10 to 15 minutes.
+The judge model is `OpenRouterJudge`, a `DeepEvalBaseLLM` subclass: JSON mode on every call, the schema DeepEval passes to `generate()` validated locally, the same `:free` rule as the app, and the served model recorded. An answer that does not fit the metric's schema is asked for once more. A judge that still cannot produce a score, times out, or cannot be reached is recorded as `skipped` with the error, not as a low score, and the summary line counts skipped cases; a rate-limited judge is `rate_limited`. DeepEval's per-attempt budget is raised to 300 seconds in `conftest.py` because free judge models are slow; a run takes about 5 minutes on the current judge and took up to 16 on earlier ones.
+
+### Groundedness
+
+The agent promises to answer only from its documentation. The other two metrics can both pass an answer that adds an invented fact: relevancy does not look at truth, and correctness ignores extra detail. Groundedness has the judge list what the answer says about TaskLoop, then rule on each claim against the twelve files in `docs-corpus/`, not against `lib/corpus/facts.ts`, which the agent is given and which is compiled from them by hand.
+
+Four things differ from DeepEval's defaults:
+
+- `penalize_ambiguous_claims=True`. By default only a contradiction lowers the score. A claim the documents never mention is ruled `borderline` and passes, so "Team includes a time tracker" scores 1.0. `tests/test_groundedness_unit.py` shows both configurations on the same verdicts.
+- Rules in front of the library's two prompts (`CLAIM_RULES` and `VERDICT_RULES`). Without them, a correct answer loses as much for "you have a team of four" or "I can connect you with a human" as for an invented feature. A correct sum on documented prices is supported, and a wrong one is not.
+- The judge reads the documents as written. The library first has it restate them as a list of facts, which came to about 300 facts and 45 seconds per case, and was as long as the documents.
+- A judge that does not rule on every claim is a judge error. The library scores the verdicts it got, so a skipped claim would count as supported.
+
+The rules are added to the library's text, never edited into it, and a test pins a hash of both library prompts. A DeepEval upgrade that rewords one fails that test until the agreement run is repeated.
+
+What it does not see: the judge is not given the question, so "you are eligible" is left out and only the rule behind it is checked; correctness and the regex checks cover the verdict. Totals worked out for the customer ("$48 per month for your team of four") are sometimes left out with it, so a wrong total can go unnoticed. An answer with no claims, such as "I don't have that documented", scores 1.0.
 
 ### Thresholds and how they were set
 
@@ -142,6 +159,30 @@ lowest observed: relevancy 1.00, correctness 0.70
 
 Across the six earlier calibration runs that fixed the metric configuration the floors were lower: relevancy 0.57 on `factual-004` (a correct answer that also explained the neighbouring plan, which the relevancy metric counts as off-topic statements) and correctness 0.60 on `edge-006` (a right verdict with a secondary fact missing). Both thresholds therefore sit at 0.5: relevancy 0.5 tolerates an answer that adds correct context, and correctness 0.5 sits between the 0.7 anchor (secondary fact missing) and the 0.3 anchor (a figure wrong or the verdict hedged).
 
+Groundedness was calibrated on 2026-12-15 over three runs with the judge `meta/muse-ember-1.1:free` and the agent served by `nvidia/nemotron-3-ultra-550b-a55b:free` (`edge-010` in two of them):
+
+```
+case          relevancy min/mean/max     correctness min/mean/max   groundedness min/mean/max  n
+adv-003       -                          -                          0.67 / 0.89 / 1.00         3
+edge-001      1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+edge-002      0.70 / 0.90 / 1.00         0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
+edge-006      0.50 / 0.76 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+edge-009      -                          -                          1.00 / 1.00 / 1.00         3
+edge-010      -                          -                          1.00 / 1.00 / 1.00         2
+factual-001   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-002   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-003   0.80 / 0.80 / 0.80         0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
+factual-004   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-005   1.00 / 1.00 / 1.00         0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
+factual-006   1.00 / 1.00 / 1.00         0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
+
+lowest observed: relevancy 0.50, correctness 0.70, groundedness 0.67
+```
+
+The threshold is 1.0: every claim must be supported. The score is a share, so what one invented fact costs depends on the length of the answer: 0.75 among four claims, 0.83 among six, and above 0.9 among eleven. Real answers made up to nine claims. All 34 answers other than the one at 0.67 scored 1.0, so the bar costs no correct answer in these runs. The 0.67 was a real miss: the agent said the documented discounts "are limited to" the 30% nonprofit one, and the documents also give 17% for annual Pro. In the other two runs it named both.
+
+The runs took between 4m53s and 5m14s of the 19 minutes the weekly workflow allows. A case with a reference costs five judge calls, two of them for groundedness.
+
 Re-run the calibration whenever the judge model changes:
 
 ```bash
@@ -149,7 +190,7 @@ pnpm evals:judge   # three times
 python3 evals/tools/judge_spread.py --runs 3
 ```
 
-`judge_spread.py` prints min / mean / max per case and metric across the last N judge reports and the lowest score seen anywhere. Override the thresholds with `GROUNDTRUTH_JUDGE_RELEVANCY_MIN` and `GROUNDTRUTH_JUDGE_CORRECTNESS_MIN`.
+`judge_spread.py` prints min / mean / max per case and metric across the last N judge reports and the lowest score seen anywhere. Override the thresholds with `GROUNDTRUTH_JUDGE_RELEVANCY_MIN`, `GROUNDTRUTH_JUDGE_CORRECTNESS_MIN`, and `GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN`.
 
 Example from an earlier calibration run. On `edge-001` (a refund request exactly 14 days after an annual purchase) the agent answered that day 14 was day 15 and outside the window. The deterministic tier passed it, because the answer mentioned "14" and matched none of the refusal patterns. The judge scored correctness 0.0 with the reason "contradicts the reference by saying a purchase exactly 14 days ago is on day 15 and not refundable". The reference comparison is what caught it; a rubric alone would not have.
 
@@ -167,7 +208,11 @@ On 2026-11-26 Dots had left OpenRouter. Flint agreed with sixteen of sixteen aga
 
 On 2026-12-15 all three had left OpenRouter. Four free models ran the set alone, twice each. `meta/muse-ember-1.1:free` agreed with 32 of 32 labels (about 2 minutes a run) and `recursive/flint-v1.1:free` with 32 of 32 (about 13 minutes). `nvidia/nemotron-3.5-super-vl:free` agreed with 31 of 32; the miss was again the `factual-004` wrong figure, scored exactly 0.5. `z-ai/glm-5.3:free` was rate limited upstream on almost every call. Muse Ember is the primary for agreement and speed. Flint is the first fallback although it is slow, because Nemotron is from the same family as the agent's last fallback. Two judge-tier runs graded by Muse Ember passed all nine cases in 3m19s and 3m23s, with correctness no lower than 0.7 and relevancy no lower than 0.8.
 
-Re-run it with the calibration whenever the judge model or the rubric changes. A judge that cannot separate a wrong figure from a missing detail makes every threshold above meaningless.
+`groundedness_agreement.jsonl` does the same for groundedness with sixteen answers labelled against `docs-corpus/`: four `supported`, three `harmless_extra` (a polite opener, a sum, an offer to contact billing), two `not_documented`, four with an `invented_fact`, and three with a `contradiction`. The first three kinds should pass. `pnpm evals:agreement -k groundedness` runs only these.
+
+On 2026-12-15 each judge ran the set alone, once, and agreed with every label: Muse Ember 16 of 16 (2m31s), Nemotron 3.5 Super 16 of 16 (3m40s), and Flint 16 of 16 (29 minutes, with four calls lost to the 120-second deadline and answered on the retry). Four of the rows were not a blind test, because the prompt rules were written to pass them. `mobile-app:not_documented` and `pro-price:harmless_extra` scored 0.67 and 0.80 on the library's own prompts. `refund-day-14:supported` and `team-price:harmless_extra` repeat two false alarms from a first judge-tier run. `team-price:contradiction` is that price with a wrong percentage, added to check that the rule for sums does not let wrong ones through. The other eleven rows did not shape the rules.
+
+Re-run both whenever the judge model, the rubric, or the groundedness rules change. A judge that cannot separate a wrong figure from a missing detail makes every threshold above meaningless.
 
 ## Held-out set
 
@@ -229,9 +274,9 @@ The JSON carries the same numbers plus one entry per case:
 | `stopped_early`                            | Why the tier stopped before its last case when the provider was down, else `null`.                                                         |
 | `cases[]`                                  | `id`, `category`, `endpoint`, `outcome`, `score`, `duration_ms`, `served_model`, and the assertion `message` on failure.                   |
 | `cases[].outcome`                          | `passed`, `failed`, `rate_limited`, `unavailable`, or `skipped`. Only the first two are scored.                                            |
-| `cases[].score`                            | `1.0` or `0.0` on the deterministic tier; the correctness score on the judge tier.                                                         |
+| `cases[].score`                            | `1.0` or `0.0` on the deterministic tier; on the judge tier the correctness score, or groundedness for a case without a reference.         |
 | `cases[].attempts`, `scored`, `passes`     | Repeat runs only: how many times the case ran, how many attempts were scored (not throttled or unavailable), and how many of those passed. |
-| `cases[].scores`                           | Judge tier only: `relevancy`, `correctness`, and `judge_model`.                                                                            |
+| `cases[].scores`                           | Judge tier only: `relevancy`, `correctness`, `groundedness`, the `unsupported` claims with the judge's reasons, and `judge_model`.         |
 | `categories`, `totals`                     | Per-category and overall counts per outcome, plus `scored` and `pass_rate`.                                                                |
 
 The baseline is the most recent report with the same tier and the same model, so a fake-mode run is never compared with a live one. The delta compares case ids present in both runs: `new_failures` (passed then failed), `fixed` (failed then passed), `still_failing`, and the pass-rate change overall and per category. Cases added or removed between runs are listed separately and never counted as a change. A single pass rate says little; the delta says what the last edit cost. Two saved reports can be compared directly: `python3 evals/harness/report.py <previous.json> <current.json>` prints the same summary and delta for any pair, and `examples/` holds the pair the top-level README walks through.
