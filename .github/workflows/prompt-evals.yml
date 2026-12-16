@@ -101,10 +101,11 @@ jobs:
           cache: pip
           cache-dependency-path: head/evals/requirements.txt
 
-      - name: Check the models are still offered
+      # Only the agent route: nothing here calls the judge.
+      - name: Check the agent models are still offered
         if: steps.key.outputs.present == 'true'
         working-directory: head
-        run: pnpm evals:models
+        run: pnpm evals:models agent
 
       - name: Install and build both commits
         if: steps.key.outputs.present == 'true'

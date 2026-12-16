@@ -2,8 +2,11 @@
 """Check that every configured model is still offered by the provider.
 
 Free models get retired without notice. A route whose models are all gone
-spends the whole live run on retries, so it stops the run here instead. A
+would spend its whole budget on retries, so it is an error here instead. A
 missing model with another one still offered on its route is a warning.
+
+Checks both routes, or only the ones named: `check_models.py agent`. Only the
+judge tier needs the judge, so the workflows check each route on its own.
 
 Reads the same environment variables as the app and the harness. The model
 list is public; no key is sent. Standard library only.
@@ -51,8 +54,11 @@ def offered_models(base_url: str) -> set[str]:
         return {model["id"] for model in json.load(response)["data"]}
 
 
-def main() -> int:
-    routes = routes_from(os.environ)
+def main(names: list[str]) -> int:
+    for name in names:
+        if name not in ROUTES:
+            sys.exit(f"unknown route: {name}; expected one of {', '.join(ROUTES)}")
+    routes = {name: models for name, models in routes_from(os.environ).items() if not names or name in names}
     if not routes:
         print("no models configured")
         return 1
@@ -69,4 +75,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

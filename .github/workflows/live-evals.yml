@@ -79,11 +79,19 @@ jobs:
           cache: pip
           cache-dependency-path: evals/requirements.txt
 
-      # Free models get retired without notice. A route with none of its models
-      # left would spend the hour on retries; this stops the run in seconds.
-      - name: Check the models are still offered
+      # Free models get retired without notice. With no agent model left every
+      # tier would spend the hour on retries; this stops the run in seconds.
+      - name: Check the agent models are still offered
         if: steps.key.outputs.present == 'true'
-        run: pnpm evals:models
+        run: pnpm evals:models agent
+
+      # Only the judge tier needs the judge. With no judge model left that tier
+      # is skipped, the rest still runs, and the last step fails the run.
+      - name: Check the judge models are still offered
+        if: steps.key.outputs.present == 'true' && (github.event_name == 'schedule' || inputs.judge)
+        id: judge-models
+        continue-on-error: true
+        run: pnpm evals:models judge
 
       - name: Install and build
         if: steps.key.outputs.present == 'true'
@@ -153,7 +161,7 @@ jobs:
         run: timeout -s INT -k 30s 19m pnpm evals:deterministic 2>&1 | tee deterministic.log
 
       - name: Judge tier
-        if: steps.key.outputs.present == 'true' && (github.event_name == 'schedule' || inputs.judge)
+        if: steps.judge-models.outcome == 'success'
         id: judge
         continue-on-error: true
         timeout-minutes: 20
@@ -215,8 +223,12 @@ jobs:
             mv -f "evals/results/$name" "$RUNNER_TEMP/baseline/" || true
           done < "$RUNNER_TEMP/baseline.txt"
 
+      # A suite cut off by its time limit prints no result line, and a grep that
+      # finds nothing would end this step before the upload and the gates.
       - name: Summarise
         if: steps.key.outputs.present == 'true'
+        env:
+          JUDGE_MODELS: ${{ steps.judge-models.outcome }}
         run: |
           {
             echo '## Live eval run'
@@ -226,14 +238,18 @@ jobs:
             if [ -f redteam.log ]; then
               echo '### Adversarial suite'
               echo '```'
-              grep -E 'passed|failed|errors' redteam.log
+              grep -E 'passed|failed|errors' redteam.log || echo 'no result lines; see redteam.log'
               echo '```'
             fi
             if [ -f redteam-triage.log ]; then
               echo '### Triage adversarial suite'
               echo '```'
-              grep -E 'passed|failed|errors' redteam-triage.log
+              grep -E 'passed|failed|errors' redteam-triage.log || echo 'no result lines; see redteam-triage.log'
               echo '```'
+            fi
+            if [ "$JUDGE_MODELS" = failure ]; then
+              echo '### Judge tier'
+              echo 'Not run: the judge model check failed. That step names the models to replace.'
             fi
             if [ -f judge.log ]; then
               echo '### Judge tier'
@@ -284,9 +300,10 @@ jobs:
       # Promptfoo's exit code counts provider errors as failures, so this reads
       # its stats: a finding fails the run, and so does a run where under half
       # the attacks were answered. The rule is redteam_gate_failure in
-      # evals/harness/report.py. It runs even when the step above failed.
+      # evals/harness/report.py. It runs even when the step above failed, but not
+      # when an earlier step stopped the run before the suites started.
       - name: Fail on an adversarial suite finding
-        if: always() && steps.key.outputs.present == 'true'
+        if: always() && steps.redteam.outcome != 'skipped'
         run: |
           python3 - <<'PY'
           import json, pathlib, sys
@@ -300,3 +317,11 @@ jobs:
                   reasons.append(f"{name}: {reason}")
           sys.exit("; ".join(reasons) if reasons else 0)
           PY
+
+      # Everything else ran without the judge. The run still ends red, so a
+      # missing judge is replaced and not left out week after week.
+      - name: Fail on a missing judge
+        if: always() && steps.judge-models.outcome == 'failure'
+        run: |
+          echo "::error::The judge tier did not run: the judge model check failed."
+          exit 1

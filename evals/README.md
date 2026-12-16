@@ -249,4 +249,6 @@ Checks the count, unique ids, six-per-category balance, id prefixes, input limit
 pnpm evals:models
 ```
 
-Free models are retired without notice. This checks every configured model (the agent and judge routes, from the same variables the app reads) against the provider's public model list. A route with none of its models offered is an error and stops the live run before it starts; a missing model with another one still offered on its route is a warning. The live workflow runs it first.
+Free models are retired without notice. This checks every configured model (the agent and judge routes, from the same variables the app reads) against the provider's public model list. A route with none of its models offered is an error; a missing model with another one still offered on its route is a warning. `pnpm evals:models agent` or `pnpm evals:models judge` checks one route.
+
+Both live workflows check the agent route first and stop if it has no model left, since nothing could be measured. The weekly run then checks the judge route on its own: with no judge left it skips the judge tier, runs everything else, says so in the summary, and ends red until the models are replaced. The pull request workflow never uses the judge and does not check it.

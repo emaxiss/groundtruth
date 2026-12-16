@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -109,3 +110,82 @@ def test_the_weekly_heldout_tier_sees_only_this_weeks_main_set_report() -> None:
     assert order["Held-out set"] < order["Set the baseline reports aside"] < order["Summarise"]
     block = dict(steps("live-evals.yml"))[aside_main]
     assert "heldout" in runs(block), "last week's held-out report must stay for the held-out delta"
+
+
+def step(workflow: str, name: str) -> str:
+    return dict(steps(workflow))[name]
+
+
+def condition(block: str) -> str:
+    m = re.search(r"^        if: (.+)$", block, re.MULTILINE)
+    return m.group(1) if m else ""
+
+
+TIERS_WITHOUT_A_JUDGE = ("Deterministic tier", "Held-out set", "Adversarial suite", "Triage adversarial suite")
+
+
+@pytest.mark.parametrize("workflow", ["live-evals.yml", "prompt-evals.yml"])
+def test_a_missing_agent_route_stops_the_run(workflow: str) -> None:
+    block = step(workflow, "Check the agent models are still offered")
+    assert "run: pnpm evals:models agent" in runs(block)
+    assert "continue-on-error" not in runs(block)
+
+
+# The pull request comparison has no judge tier, so it must not ask about one.
+def test_only_the_weekly_run_checks_the_judge_route() -> None:
+    for workflow in WORKFLOW_FILES:
+        checked = re.findall(r"evals:models(.*)", "\n".join(runs(block) for _, block in steps(workflow)))
+        want = {"live-evals.yml": [" agent", " judge"], "prompt-evals.yml": [" agent"]}
+        assert checked == want.get(workflow, []), workflow
+
+
+def test_a_missing_judge_route_skips_only_the_judge_tier_and_fails_the_run() -> None:
+    check = step("live-evals.yml", "Check the judge models are still offered")
+    assert "id: judge-models" in check
+    assert "continue-on-error: true" in runs(check), "a missing judge must not stop the tiers that need none"
+    assert condition(step("live-evals.yml", "Judge tier")) == "steps.judge-models.outcome == 'success'"
+    for name in TIERS_WITHOUT_A_JUDGE:
+        assert "judge" not in condition(step("live-evals.yml", name)), name
+    assert "steps.judge-models.outcome" in step("live-evals.yml", "Summarise")
+    gate = step("live-evals.yml", "Fail on a missing judge")
+    assert condition(gate) == "always() && steps.judge-models.outcome == 'failure'"
+    assert "exit 1" in runs(gate) and "continue-on-error" not in runs(gate)
+
+
+# Without this the gate reported "no results were written" on a run that an
+# earlier step had stopped before either suite started.
+def test_the_adversarial_gate_only_judges_suites_that_started() -> None:
+    gate = step("live-evals.yml", "Fail on an adversarial suite finding")
+    assert condition(gate) == "always() && steps.redteam.outcome != 'skipped'"
+
+
+def summarise(tmp_path: Path, logs: dict[str, str], judge_models: str) -> str:
+    """Run the weekly run's summary step on these logs, as GitHub does: bash -e."""
+    for name, text in logs.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    script = textwrap.dedent(step("live-evals.yml", "Summarise").split("run: |\n", 1)[1])
+    summary = tmp_path / "summary.md"
+    out = subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary), "JUDGE_MODELS": judge_models},
+    )
+    assert out.returncode == 0, out.stderr
+    return summary.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("judge_models", "said"), [("failure", True), ("success", False), ("skipped", False)])
+def test_the_summary_says_when_a_missing_judge_skipped_its_tier(tmp_path: Path, judge_models: str, said: bool) -> None:
+    text = summarise(tmp_path, {"deterministic.log": ""}, judge_models)
+    assert ("Not run: the judge model check failed" in text) is said
+
+
+# A suite cut off by its time limit prints no result line. The summary step
+# must survive that, or the upload and the deterministic gate never run.
+def test_a_suite_with_no_result_line_does_not_stop_the_summary(tmp_path: Path) -> None:
+    logs = {"deterministic.log": "", "redteam.log": "Running...\n", "redteam-triage.log": "", "judge.log": "x\n"}
+    text = summarise(tmp_path, logs, "success")
+    assert text.count("no result lines") == 2
+    assert "### Judge tier" in text
