@@ -249,7 +249,7 @@ jobs:
             fi
             if [ "$JUDGE_MODELS" = failure ]; then
               echo '### Judge tier'
-              echo 'Not run: the judge model check failed. That step names the models to replace.'
+              echo 'Not run: the judge model check failed. See that step for the reason.'
             fi
             if [ -f judge.log ]; then
               echo '### Judge tier'
