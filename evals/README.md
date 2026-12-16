@@ -165,6 +165,8 @@ On 2026-09-21 the judge `nex-agi/nex-n2.5-pro:free` agreed with all sixteen labe
 
 On 2026-11-26 Dots had left OpenRouter. Flint agreed with sixteen of sixteen again (212 seconds). `particle-ai/particle-1:free` agreed with 30 of the 31 labels it scored over two runs (one call failed in transit; the miss was passing the `factual-004` wrong figure), and `baidu/ernie-5.5-flash-preview:free` with 45 of 48 over three runs. Flint stays the primary for agreement; Particle and then ERNIE are the fallbacks, and both answer in seconds where Flint takes up to a minute. Three judge-tier runs graded mostly by the fallbacks passed all nine cases, with correctness no lower than 0.7 and relevancy no lower than 0.77.
 
+On 2026-12-15 all three had left OpenRouter. Four free models ran the set alone, twice each. `meta/muse-ember-1.1:free` agreed with 32 of 32 labels (about 2 minutes a run) and `recursive/flint-v1.1:free` with 32 of 32 (about 13 minutes). `nvidia/nemotron-3.5-super-vl:free` agreed with 31 of 32; the miss was again the `factual-004` wrong figure, scored exactly 0.5. `z-ai/glm-5.3:free` was rate limited upstream on almost every call. Muse Ember is the primary for agreement and speed. Flint is the first fallback although it is slow, because Nemotron is from the same family as the agent's last fallback. Two judge-tier runs graded by Muse Ember passed all nine cases in 3m19s and 3m23s, with correctness no lower than 0.7 and relevancy no lower than 0.8.
+
 Re-run it with the calibration whenever the judge model or the rubric changes. A judge that cannot separate a wrong figure from a missing detail makes every threshold above meaningless.
 
 ## Held-out set
