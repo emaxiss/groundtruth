@@ -26,7 +26,7 @@ class CaseResult:
     duration_ms: int
     message: str | None = None
     served_model: str | None = None
-    scores: dict[str, Any] | None = None  # judge tier: relevancy, correctness, judge_model
+    scores: dict[str, Any] | None = None  # judge tier: one score per metric, unsupported claims, judge_model
     attempts: int = 1  # how many times the case ran (GROUNDTRUTH_EVAL_REPEATS)
     passes: int | None = None  # scored attempts that passed; None on a single-attempt run
     scored: int | None = None  # attempts that were scored, not throttled or unavailable; None as above

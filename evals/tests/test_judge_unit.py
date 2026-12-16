@@ -200,13 +200,17 @@ def test_a_200_that_is_not_json_is_a_judge_error() -> None:
         judge_with(lambda r: httpx.Response(200, text="<html>bad gateway</html>")).generate("q")
 
 
-def test_goldens_are_the_chat_cases_with_a_reference() -> None:
+def test_goldens_are_the_chat_cases_with_a_reference_and_the_gap_cases() -> None:
     goldens = load_goldens(DATASET)
-    ids = [g.additional_metadata["id"] for g in goldens]
-    assert len(goldens) == 9
-    assert all(i.startswith(("factual-", "edge-")) for i in ids)
-    assert all(g.expected_output for g in goldens)
-    assert {g.additional_metadata["category"] for g in goldens} == {"factual", "edge"}
+    referenced = [g.additional_metadata["id"] for g in goldens if g.expected_output]
+    assert len(referenced) == 9
+    assert all(i.startswith(("factual-", "edge-")) for i in referenced)
+    # No reference to compare with, but an answer here is where an invented fact is most likely.
+    assert {g.additional_metadata["id"] for g in goldens if not g.expected_output} == {
+        "adv-003",
+        "edge-009",
+        "edge-010",
+    }
 
 
 ROOT = Path(__file__).resolve().parents[2]

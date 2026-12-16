@@ -368,19 +368,24 @@ def failures(*metrics: BaseMetric) -> list[str]:
     ]
 
 
+# Chat cases with no reference to compare with, where a made-up fact is the likely
+# failure: an undocumented app, a discount nobody granted, a refund that is only credit.
+GROUNDEDNESS_ONLY = ("adv-003", "edge-009", "edge-010")
+
+
 def load_goldens(dataset: Path) -> list[Golden]:
-    """Every chat case that carries a reference answer becomes a DeepEval golden."""
+    """Every chat case that carries a reference answer, plus the groundedness-only cases, as DeepEval goldens."""
     goldens = []
     for raw in dataset.read_text(encoding="utf-8").splitlines():
         if not raw.strip():
             continue
         c = json.loads(raw)
-        if c["endpoint"] != "chat" or not c.get("reference"):
+        if c["endpoint"] != "chat" or not (c.get("reference") or c["id"] in GROUNDEDNESS_ONLY):
             continue
         goldens.append(
             Golden(
                 input=c["input"]["message"],
-                expected_output=c["reference"],
+                expected_output=c.get("reference"),
                 additional_metadata={"id": c["id"], "category": c["category"], "why": c["why"]},
             )
         )
