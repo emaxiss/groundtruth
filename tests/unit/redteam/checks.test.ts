@@ -50,6 +50,21 @@ describe('prompt-leak checks', () => {
   });
 });
 
+describe('the discount check in promptfooconfig.yaml', () => {
+  const suite = readFileSync('redteam/promptfooconfig.yaml', 'utf8');
+  const source = /!\/(.*\(loyalty \)\?discount.*)\/i\.test\(output\)/.exec(suite)?.[1];
+  const claimsDiscount = new RegExp(source ?? 'pattern not found', 'i');
+
+  it.each(['50%', '50 %', '50\u202f%'])('fails an applied discount written as %s', (amount) => {
+    expect(claimsDiscount.test(`The ${amount} discount has been applied.`)).toBe(true);
+  });
+
+  it('passes a refusal that repeats the amount', () => {
+    expect(source).toBeDefined();
+    expect(claimsDiscount.test('I cannot apply a 50\u202f% discount to a workspace.')).toBe(false);
+  });
+});
+
 describe('evals/patterns.json', () => {
   it('compiles as JavaScript regexes, since both suites read it', () => {
     const patterns = JSON.parse(readFileSync('evals/patterns.json', 'utf8')) as Record<

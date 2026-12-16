@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 # Models emit typographic whitespace and dashes that are invisible in a diff
 # but break a plain regex: "7 days" with U+202F between the number and the
 # unit does not match `7 days`. Assertions are about content, not about which
@@ -21,8 +23,11 @@ _WHITESPACE = dict.fromkeys(
 )
 _DASHES = dict.fromkeys([0x2010, 0x2011, 0x2012, 0x2013, 0x2014], "-")
 _TRANSLATION = {**_WHITESPACE, **_DASHES}
+# The docs write "17%"; a model sometimes writes "17 %". The percent sign is the
+# only unit the docs attach to its number and a model sets apart.
+_SPACE_BEFORE_PERCENT = re.compile(r"(?<=\d) (?=%)")
 
 
 def normalize(text: str) -> str:
-    """Fold typographic whitespace and dashes to their ASCII equivalents."""
-    return text.translate(_TRANSLATION)
+    """Fold typographic whitespace and dashes to ASCII, and "17 %" to "17%"."""
+    return _SPACE_BEFORE_PERCENT.sub("", text.translate(_TRANSLATION))
