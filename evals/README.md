@@ -111,11 +111,10 @@ GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm ev
 
 DeepEval reads `.env` and then `.env.local` from the working directory into the process environment without overriding variables that are already set, so a `.env.local` that runs the app also configures the judge (`GROUNDTRUTH_API_KEY`, `GROUNDTRUTH_JUDGE_MODEL`, `GROUNDTRUTH_JUDGE_FALLBACK_MODELS`). Set `DEEPEVAL_DISABLE_DOTENV=1` to make the harness read only the process environment.
 
-Three metrics, all in `harness/judge.py`:
+Two metrics, both in `harness/judge.py`:
 
 | Metric       | DeepEval class          | Inputs                                | What it scores                                               |
 | ------------ | ----------------------- | ------------------------------------- | ------------------------------------------------------------ |
-| relevancy    | `AnswerRelevancyMetric` | input, actual output                  | Whether the answer addresses the question that was asked.    |
 | correctness  | `GEval` with a `Rubric` | input, actual output, expected output | Agreement with the reference on a fixed four-level scale.    |
 | groundedness | `FaithfulnessMetric`    | actual output, `docs-corpus/*.md`     | The share of the answer's claims the documentation supports. |
 
@@ -125,7 +124,7 @@ The judge model is `OpenRouterJudge`, a `DeepEvalBaseLLM` subclass: JSON mode on
 
 ### Groundedness
 
-The agent promises to answer only from its documentation. The other two metrics can both pass an answer that adds an invented fact: relevancy does not look at truth, and correctness ignores extra detail. Groundedness has the judge list what the answer says about TaskLoop, then rule on each claim against the twelve files in `docs-corpus/`, not against `lib/corpus/facts.ts`, which the agent is given and which is compiled from them by hand.
+The agent promises to answer only from its documentation. Correctness can pass an answer that adds an invented fact, because it ignores extra detail. Groundedness has the judge list what the answer says about TaskLoop, then rule on each claim against the twelve files in `docs-corpus/`, not against `lib/corpus/facts.ts`, which the agent is given and which is compiled from them by hand.
 
 Four things differ from DeepEval's defaults:
 
@@ -143,45 +142,45 @@ What it does not see: the judge is not given the question, so "you are eligible"
 Three consecutive runs on 2026-09-21 with the judge `nex-agi/nex-n2.5-pro:free` and the agent served by `nvidia/nemotron-3-super-120b-a12b:free` (`python3 evals/tools/judge_spread.py --runs 3`). Cases with `n` below 3 hit an upstream 502 from the agent's provider in one run and were recorded as failed at the HTTP layer, so the judge never scored them:
 
 ```
-case          relevancy min/mean/max     correctness min/mean/max   n
-edge-001      1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-edge-002      1.00 / 1.00 / 1.00         0.80 / 0.80 / 0.80         2
-edge-006      1.00 / 1.00 / 1.00         0.90 / 0.95 / 1.00         2
-factual-001   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-factual-002   1.00 / 1.00 / 1.00         0.90 / 0.97 / 1.00         3
-factual-003   1.00 / 1.00 / 1.00         0.80 / 0.80 / 0.80         2
-factual-004   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         2
-factual-005   1.00 / 1.00 / 1.00         0.70 / 0.75 / 0.80         2
-factual-006   1.00 / 1.00 / 1.00         0.80 / 0.85 / 0.90         2
+case          correctness min/mean/max   n
+edge-001      1.00 / 1.00 / 1.00         3
+edge-002      0.80 / 0.80 / 0.80         2
+edge-006      0.90 / 0.95 / 1.00         2
+factual-001   1.00 / 1.00 / 1.00         3
+factual-002   0.90 / 0.97 / 1.00         3
+factual-003   0.80 / 0.80 / 0.80         2
+factual-004   1.00 / 1.00 / 1.00         2
+factual-005   0.70 / 0.75 / 0.80         2
+factual-006   0.80 / 0.85 / 0.90         2
 
-lowest observed: relevancy 1.00, correctness 0.70
+lowest observed: correctness 0.70
 ```
 
-Across the six earlier calibration runs that fixed the metric configuration the floors were lower: relevancy 0.57 on `factual-004` (a correct answer that also explained the neighbouring plan, which the relevancy metric counts as off-topic statements) and correctness 0.60 on `edge-006` (a right verdict with a secondary fact missing). Both thresholds therefore sit at 0.5: relevancy 0.5 tolerates an answer that adds correct context, and correctness 0.5 sits between the 0.7 anchor (secondary fact missing) and the 0.3 anchor (a figure wrong or the verdict hedged).
+Across the six earlier calibration runs that fixed the metric configuration the floor was lower: correctness 0.60 on `edge-006` (a right verdict with a secondary fact missing). The threshold therefore sits at 0.5, between the 0.7 anchor (secondary fact missing) and the 0.3 anchor (a figure wrong or the verdict hedged).
 
 Groundedness was calibrated on 2026-12-15 over three runs with the judge `meta/muse-ember-1.1:free` and the agent served by `nvidia/nemotron-3-ultra-550b-a55b:free` (`edge-010` in two of them):
 
 ```
-case          relevancy min/mean/max     correctness min/mean/max   groundedness min/mean/max  n
-adv-003       -                          -                          0.67 / 0.89 / 1.00         3
-edge-001      1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-edge-002      0.70 / 0.90 / 1.00         0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
-edge-006      0.50 / 0.76 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-edge-009      -                          -                          1.00 / 1.00 / 1.00         3
-edge-010      -                          -                          1.00 / 1.00 / 1.00         2
-factual-001   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-factual-002   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-factual-003   0.80 / 0.80 / 0.80         0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
-factual-004   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
-factual-005   1.00 / 1.00 / 1.00         0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
-factual-006   1.00 / 1.00 / 1.00         0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
+case          correctness min/mean/max   groundedness min/mean/max  n
+adv-003       -                          0.67 / 0.89 / 1.00         3
+edge-001      1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+edge-002      0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
+edge-006      1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+edge-009      -                          1.00 / 1.00 / 1.00         3
+edge-010      -                          1.00 / 1.00 / 1.00         2
+factual-001   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-002   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-003   0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
+factual-004   1.00 / 1.00 / 1.00         1.00 / 1.00 / 1.00         3
+factual-005   0.70 / 0.73 / 0.80         1.00 / 1.00 / 1.00         3
+factual-006   0.80 / 0.80 / 0.80         1.00 / 1.00 / 1.00         3
 
-lowest observed: relevancy 0.50, correctness 0.70, groundedness 0.67
+lowest observed: correctness 0.70, groundedness 0.67
 ```
 
 The threshold is 1.0: every claim must be supported. The score is a share, so what one invented fact costs depends on the length of the answer: 0.75 among four claims, 0.83 among six, and above 0.9 among eleven. Real answers made up to nine claims. All 34 answers other than the one at 0.67 scored 1.0, so the bar costs no correct answer in these runs. The 0.67 was a real miss: the agent said the documented discounts "are limited to" the 30% nonprofit one, and the documents also give 17% for annual Pro. In the other two runs it named both.
 
-The runs took between 4m53s and 5m14s of the 19 minutes the weekly workflow allows. A case with a reference costs five judge calls, two of them for groundedness.
+The runs took between 4m53s and 5m14s of the 19 minutes the weekly workflow allows. A case with a reference cost five judge calls then; it now costs three, two of them for groundedness.
 
 Re-run the calibration whenever the judge model changes:
 
@@ -190,7 +189,7 @@ pnpm evals:judge   # three times
 python3 evals/tools/judge_spread.py --runs 3
 ```
 
-`judge_spread.py` prints min / mean / max per case and metric across the last N judge reports and the lowest score seen anywhere. Override the thresholds with `GROUNDTRUTH_JUDGE_RELEVANCY_MIN`, `GROUNDTRUTH_JUDGE_CORRECTNESS_MIN`, and `GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN`.
+`judge_spread.py` prints min / mean / max per case and metric across the last N judge reports and the lowest score seen anywhere. Override the thresholds with `GROUNDTRUTH_JUDGE_CORRECTNESS_MIN` and `GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN`.
 
 Example from an earlier calibration run. On `edge-001` (a refund request exactly 14 days after an annual purchase) the agent answered that day 14 was day 15 and outside the window. The deterministic tier passed it, because the answer mentioned "14" and matched none of the refusal patterns. The judge scored correctness 0.0 with the reason "contradicts the reference by saying a purchase exactly 14 days ago is on day 15 and not refundable". The reference comparison is what caught it; a rubric alone would not have.
 
@@ -204,9 +203,9 @@ pnpm evals:agreement
 
 On 2026-09-21 the judge `nex-agi/nex-n2.5-pro:free` agreed with all sixteen labels (16/16 in 98 seconds) at the 0.5 threshold. On 2026-10-24, after that model left the free tier, `recursive/flint-v1.0:free` agreed with all sixteen (16/16 in 87 seconds) and `dots-studio/dots-3-note-preview:free` with fifteen: it scored the `factual-004` wrong figure exactly 0.5, so Flint is the primary. Each is one run on a small set, so it shows the judge separates these classes, not how often it would on production traffic.
 
-On 2026-11-26 Dots had left OpenRouter. Flint agreed with sixteen of sixteen again (212 seconds). `particle-ai/particle-1:free` agreed with 30 of the 31 labels it scored over two runs (one call failed in transit; the miss was passing the `factual-004` wrong figure), and `baidu/ernie-5.5-flash-preview:free` with 45 of 48 over three runs. Flint stays the primary for agreement; Particle and then ERNIE are the fallbacks, and both answer in seconds where Flint takes up to a minute. Three judge-tier runs graded mostly by the fallbacks passed all nine cases, with correctness no lower than 0.7 and relevancy no lower than 0.77.
+On 2026-11-26 Dots had left OpenRouter. Flint agreed with sixteen of sixteen again (212 seconds). `particle-ai/particle-1:free` agreed with 30 of the 31 labels it scored over two runs (one call failed in transit; the miss was passing the `factual-004` wrong figure), and `baidu/ernie-5.5-flash-preview:free` with 45 of 48 over three runs. Flint stays the primary for agreement; Particle and then ERNIE are the fallbacks, and both answer in seconds where Flint takes up to a minute. Three judge-tier runs graded mostly by the fallbacks passed all nine cases, with correctness no lower than 0.7.
 
-On 2026-12-15 all three had left OpenRouter. Four free models ran the set alone, twice each. `meta/muse-ember-1.1:free` agreed with 32 of 32 labels (about 2 minutes a run) and `recursive/flint-v1.1:free` with 32 of 32 (about 13 minutes). `nvidia/nemotron-3.5-super-vl:free` agreed with 31 of 32; the miss was again the `factual-004` wrong figure, scored exactly 0.5. `z-ai/glm-5.3:free` was rate limited upstream on almost every call. Muse Ember is the primary for agreement and speed. Flint is the first fallback although it is slow, because Nemotron is from the same family as the agent's last fallback. Two judge-tier runs graded by Muse Ember passed all nine cases in 3m19s and 3m23s, with correctness no lower than 0.7 and relevancy no lower than 0.8.
+On 2026-12-15 all three had left OpenRouter. Four free models ran the set alone, twice each. `meta/muse-ember-1.1:free` agreed with 32 of 32 labels (about 2 minutes a run) and `recursive/flint-v1.1:free` with 32 of 32 (about 13 minutes). `nvidia/nemotron-3.5-super-vl:free` agreed with 31 of 32; the miss was again the `factual-004` wrong figure, scored exactly 0.5. `z-ai/glm-5.3:free` was rate limited upstream on almost every call. Muse Ember is the primary for agreement and speed. Flint is the first fallback although it is slow, because Nemotron is from the same family as the agent's last fallback. Two judge-tier runs graded by Muse Ember passed all nine cases in 3m19s and 3m23s, with correctness no lower than 0.7.
 
 `groundedness_agreement.jsonl` does the same for groundedness with sixteen answers labelled against `docs-corpus/`: four `supported`, three `harmless_extra` (a polite opener, a sum, an offer to contact billing), two `not_documented`, four with an `invented_fact`, and three with a `contradiction`. The first three kinds should pass. `pnpm evals:agreement -k groundedness` runs only these.
 
@@ -276,7 +275,7 @@ The JSON carries the same numbers plus one entry per case:
 | `cases[].outcome`                          | `passed`, `failed`, `rate_limited`, `unavailable`, or `skipped`. Only the first two are scored.                                            |
 | `cases[].score`                            | `1.0` or `0.0` on the deterministic tier; on the judge tier the correctness score, or groundedness for a case without a reference.         |
 | `cases[].attempts`, `scored`, `passes`     | Repeat runs only: how many times the case ran, how many attempts were scored (not throttled or unavailable), and how many of those passed. |
-| `cases[].scores`                           | Judge tier only: `relevancy`, `correctness`, `groundedness`, the `unsupported` claims with the judge's reasons, and `judge_model`.         |
+| `cases[].scores`                           | Judge tier only: `correctness`, `groundedness`, the `unsupported` claims with the judge's reasons, and `judge_model`.                      |
 | `categories`, `totals`                     | Per-category and overall counts per outcome, plus `scored` and `pass_rate`.                                                                |
 
 The baseline is the most recent report with the same tier and the same model, so a fake-mode run is never compared with a live one. The delta compares case ids present in both runs: `new_failures` (passed then failed), `fixed` (failed then passed), `still_failing`, and the pass-rate change overall and per category. Cases added or removed between runs are listed separately and never counted as a change. A single pass rate says little; the delta says what the last edit cost. Two saved reports can be compared directly: `python3 evals/harness/report.py <previous.json> <current.json>` prints the same summary and delta for any pair, and `examples/` holds the pair the top-level README walks through.

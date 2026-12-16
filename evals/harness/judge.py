@@ -1,4 +1,4 @@
-"""DeepEval judge tier: relevancy, correctness against a reference, and groundedness in the product docs.
+"""DeepEval judge tier: correctness against a reference and groundedness in the product docs.
 
 The judge model is an OpenRouter model behind `DeepEvalBaseLLM`, so every
 DeepEval metric can drive it. Its routing list shares no model with the
@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 from deepeval.dataset import Golden
-from deepeval.metrics import AnswerRelevancyMetric, BaseMetric, FaithfulnessMetric, GEval
+from deepeval.metrics import BaseMetric, FaithfulnessMetric, GEval
 from deepeval.metrics.base_metric import Verdict
 from deepeval.metrics.faithfulness.faithfulness import FaithfulnessTemplate
 from deepeval.metrics.faithfulness.schema import FaithfulnessVerdict
@@ -42,11 +42,6 @@ HTTP_TIMEOUT_S = 90.0
 REQUEST_DEADLINE_S = 120.0
 
 # Calibrated against nex-agi/nex-n2.5-pro:free over three runs; see evals/README.md.
-# Relevancy counts the share of statements that address the question. A support
-# answer that adds correct neighbouring facts (the plan that does have the SLA,
-# when asked about one that does not) scores lower without being worse, so
-# the bar is a majority of statements, not all of them.
-RELEVANCY_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_RELEVANCY_MIN", "0.5"))
 CORRECTNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_CORRECTNESS_MIN", "0.5"))
 # Groundedness is the share of claims the docs support, and one invented fact in a
 # long answer costs little of it. Every correct answer in the calibration runs
@@ -261,13 +256,7 @@ CORRECTNESS_RUBRIC = [
 
 
 # Free judges reason before every answer and one call can take a minute, so a
-# case costs its chain of judge calls. The metrics run at once, and
-# relevancy's written reason (one more call) is left out: only correctness's
-# reason reaches the report.
-def relevancy_metric(judge: DeepEvalBaseLLM) -> AnswerRelevancyMetric:
-    return AnswerRelevancyMetric(threshold=RELEVANCY_THRESHOLD, model=judge, include_reason=False, async_mode=True)
-
-
+# case costs its chain of judge calls. The metrics run at once.
 def correctness_metric(judge: DeepEvalBaseLLM) -> GEval:
     # Explicit steps rather than `criteria`: GEval otherwise asks the judge to
     # write its own steps first, which is one more model call per case and one

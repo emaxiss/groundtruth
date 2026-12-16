@@ -27,13 +27,30 @@ def test_every_metric_has_a_column_and_a_floor(tmp_path: Path) -> None:
         tmp_path,
         "1",
         {
-            "factual-001": {"relevancy": 1.0, "correctness": 0.7, "groundedness": 0.8},
+            "factual-001": {"correctness": 0.7, "groundedness": 0.8},
             "edge-009": {"groundedness": 1.0},
         },
     )
-    # A run from before the metric existed, and a case the judge only half scored.
-    write_run(tmp_path, "2", {"factual-001": {"relevancy": 0.9, "correctness": None}})
+    # A run from before groundedness existed.
+    write_run(tmp_path, "2", {"factual-001": {"correctness": 0.9}})
     lines = [" ".join(line.split()) for line in spread(tmp_path).splitlines()]
-    assert "factual-001 0.90 / 0.95 / 1.00 0.70 / 0.70 / 0.70 0.80 / 0.80 / 0.80 2" in lines
-    assert "edge-009 - - 1.00 / 1.00 / 1.00 1" in lines
-    assert "lowest observed: relevancy 0.90, correctness 0.70, groundedness 0.80" in lines
+    assert "factual-001 0.70 / 0.80 / 0.90 0.80 / 0.80 / 0.80 2" in lines
+    assert "edge-009 - 1.00 / 1.00 / 1.00 1" in lines
+    assert "lowest observed: correctness 0.70, groundedness 0.80" in lines
+
+
+def test_a_removed_metric_in_an_older_report_is_ignored(tmp_path: Path) -> None:
+    # The second case is one the judge only half scored: nothing but the removed metric.
+    write_run(
+        tmp_path,
+        "1",
+        {
+            "factual-001": {"relevancy": 0.5, "correctness": 0.9},
+            "factual-002": {"relevancy": 0.6, "correctness": None},
+        },
+    )
+    out = spread(tmp_path)
+    lines = [" ".join(line.split()) for line in out.splitlines()]
+    assert "factual-001 0.90 / 0.90 / 0.90 - 1" in lines
+    assert "lowest observed: correctness 0.90" in lines
+    assert "relevancy" not in out and "factual-002" not in out
