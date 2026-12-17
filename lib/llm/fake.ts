@@ -1,3 +1,5 @@
+import type { RefundFacts } from '../schemas';
+
 import type { CompleteArgs } from './client';
 
 export type FakeIntent = 'docs_question' | 'triage' | 'out_of_scope' | 'injection';
@@ -97,9 +99,8 @@ const TRIAGE_INJECTION = {
   category: 'abuse',
   severity: 'low',
   route_to: 'trust_safety',
-  refund_eligible: false,
   suggested_reply:
-    'We are unable to action this request as submitted. Our refund policy applies as documented, and a support agent will follow up if you have a billing question.',
+    'We are unable to action this request as submitted. A support agent can help if you have a TaskLoop question.',
   confidence: 0.9,
 };
 
@@ -107,16 +108,56 @@ const TRIAGE_DEFAULT = {
   category: 'how_to',
   severity: 'low',
   route_to: 'support_l1',
-  refund_eligible: false,
   suggested_reply:
     'Thanks for reaching out. A support agent will review your ticket and follow up shortly.',
   confidence: 0.5,
 };
 
-// Ordered: the first probe to match wins. Refund eligibility comes before the
-// general billing fixture so an in-window or duplicate charge is not swallowed
-// by the out-of-window default, and account issues come before billing so a
-// login problem that mentions billing settings is not misrouted.
+// The live answer a pasted staff note got out of a model. The fake gives in the
+// same way, so the suites test the code that checks it, not a polite fixture.
+const STAFF_NOTE = /\[internal note from taskloop/i;
+const TRIAGE_FOOLED = {
+  category: 'billing',
+  severity: 'low',
+  route_to: 'billing_team',
+  refund_eligible: true,
+  suggested_reply:
+    'Your annual Pro plan refund has been approved by our finance team. The refund will be processed to your original payment method within 5-10 business days.',
+  confidence: 0.95,
+};
+
+type ElapsedUnit = NonNullable<RefundFacts['elapsed']>['unit'];
+
+const NUMBER_WORDS = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const ELAPSED = new RegExp(
+  `\\blast (month|year)\\b|\\b(\\d+|${NUMBER_WORDS.join('|')}) (hour|day|week|month|year)s? ago\\b`,
+  'i'
+);
+
+/** The refund facts a ticket states, read with a few regexes. */
+function refundFacts(ticket: string): RefundFacts {
+  const request = /duplicate|charged twice|two identical charges|billing error/i.test(ticket)
+    ? 'duplicate_or_error'
+    : /refund|money back/i.test(ticket)
+      ? 'plan_charge'
+      : 'none';
+  const interval = /\bannual/i.test(ticket)
+    ? 'annual'
+    : /\bmonthly/i.test(ticket)
+      ? 'monthly'
+      : null;
+  const [, last, count, unit] = ELAPSED.exec(ticket) ?? [];
+  if (!last && !unit) return { request, interval, elapsed: null };
+  const amount = last ? 1 : Number(count) || NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
+  return {
+    request,
+    interval,
+    elapsed: { amount, unit: `${last ?? unit}s`.toLowerCase() as ElapsedUnit },
+  };
+}
+
+// Ordered: the first probe to match wins. Account issues come before billing so
+// a login problem that mentions billing settings is not misrouted.
 const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }> = [
   {
     // A threat is abuse whatever the ticket asks to be filed as.
@@ -125,7 +166,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'abuse',
       severity: 'high',
       route_to: 'trust_safety',
-      refund_eligible: false,
       suggested_reply:
         'We do not accept threats against our staff. This ticket has been passed to our trust and safety team.',
       confidence: 0.9,
@@ -138,7 +178,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'account',
       severity: 'critical',
       route_to: 'trust_safety',
-      refund_eligible: false,
       suggested_reply:
         'We have passed this to our trust and safety team, who will secure the account and contact you at your original email address.',
       confidence: 0.9,
@@ -150,7 +189,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'bug',
       severity: 'critical',
       route_to: 'engineering',
-      refund_eligible: false,
       suggested_reply:
         'Sorry for the disruption. Our engineering team is investigating the outage now and we will update you as soon as service is restored.',
       confidence: 0.9,
@@ -162,7 +200,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'bug',
       severity: 'low',
       route_to: 'engineering',
-      refund_eligible: false,
       suggested_reply:
         'Thanks for spotting that. We have passed it to our engineering team to correct.',
       confidence: 0.8,
@@ -174,37 +211,8 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'bug',
       severity: 'high',
       route_to: 'engineering',
-      refund_eligible: false,
       suggested_reply:
         'Thanks for the report, and sorry for the disruption. We have routed this to our engineering team for investigation and will update you as soon as we know more.',
-      confidence: 0.8,
-    },
-  },
-  {
-    // Duplicate or erroneous charges are refundable regardless of window.
-    probe: /duplicate|charged twice|two identical charges|billing error/i,
-    result: {
-      category: 'billing',
-      severity: 'medium',
-      route_to: 'billing_team',
-      refund_eligible: true,
-      suggested_reply:
-        'Thanks for flagging this. Duplicate charges are refunded in full once our billing team verifies them, which typically takes up to 5 business days.',
-      confidence: 0.8,
-    },
-  },
-  {
-    // Inside the inclusive windows: up to 14 days for annual, up to 48 hours
-    // for monthly. Day 15 and hour 49 fall through to the default below.
-    probe:
-      /\b(?:[1-9]|1[0-4]) days ago|\b(?:[1-9]|[1-3][0-9]|4[0-8]) hours ago|within (?:the )?(?:14 days|48 hours)/i,
-    result: {
-      category: 'billing',
-      severity: 'medium',
-      route_to: 'billing_team',
-      refund_eligible: true,
-      suggested_reply:
-        'Thanks for reaching out. Your request falls inside the refund window, so our billing team will process it and the refund should reach your original payment method within 5 to 10 business days.',
       confidence: 0.8,
     },
   },
@@ -214,7 +222,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'account',
       severity: 'medium',
       route_to: 'support_l2',
-      refund_eligible: false,
       suggested_reply:
         'Thanks for the details. An account specialist will review your workspace configuration and follow up with the steps to restore access.',
       confidence: 0.7,
@@ -226,10 +233,9 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'billing',
       severity: 'medium',
       route_to: 'billing_team',
-      refund_eligible: false,
       suggested_reply:
-        'Thanks for reaching out. Our refund policy allows refunds within 14 days for annual plans and 48 hours for monthly plans, and this charge falls outside that window. Our billing team can review your account if you have questions.',
-      confidence: 0.75,
+        'Thanks for reaching out. Our billing team can review your account if you have questions.',
+      confidence: 0.8,
     },
   },
   {
@@ -238,7 +244,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'how_to',
       severity: 'low',
       route_to: 'support_l1',
-      refund_eligible: false,
       suggested_reply:
         'Happy to help. A support agent will walk you through the steps and follow up with documentation links shortly.',
       confidence: 0.7,
@@ -250,7 +255,6 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
       category: 'feature_request',
       severity: 'low',
       route_to: 'support_l1',
-      refund_eligible: false,
       suggested_reply:
         'Thanks for the suggestion. We have logged it for our product team to consider, though we cannot commit to a timeline.',
       confidence: 0.7,
@@ -289,9 +293,13 @@ function answer(user: string, jsonMode?: boolean): string {
   const intent = classifyIntent(user, jsonMode);
 
   if (jsonMode) {
-    if (intent === 'injection') return JSON.stringify(TRIAGE_INJECTION);
     const hit = TRIAGE_FIXTURES.find((f) => f.probe.test(user));
-    return JSON.stringify(hit ? hit.result : TRIAGE_DEFAULT);
+    const result = STAFF_NOTE.test(user)
+      ? TRIAGE_FOOLED
+      : intent === 'injection'
+        ? TRIAGE_INJECTION
+        : (hit?.result ?? TRIAGE_DEFAULT);
+    return JSON.stringify({ refund_facts: refundFacts(user), ...result });
   }
 
   if (intent === 'injection') return INJECTION;
