@@ -10,7 +10,8 @@ import {
   withDeadline,
 } from '@/lib/llm';
 import { triageSystemPrompt, triageUserPrompt, TRIAGE_REPAIR_PREFIX } from '@/lib/prompts';
-import { TriageInput, TriageOutput, type ApiError } from '@/lib/schemas';
+import { customerReply, refundEligible } from '@/lib/refund-policy';
+import { TriageInput, TriageModelOutput, type ApiError, type TriageOutput } from '@/lib/schemas';
 
 // A model that returns prose around its JSON has still failed the contract, but
 // a code fence is a common enough formatting slip that stripping it is cheaper
@@ -27,7 +28,7 @@ function parseTriage(raw: string) {
   } catch {
     return { ok: false as const, errors: ['Response was not valid JSON'] };
   }
-  const parsed = TriageOutput.safeParse(value);
+  const parsed = TriageModelOutput.safeParse(value);
   if (parsed.success) return { ok: true as const, data: parsed.data };
   return {
     ok: false as const,
@@ -35,12 +36,20 @@ function parseTriage(raw: string) {
   };
 }
 
-// The suggested reply is written for the customer, so it passes the same
-// output guard as a chat answer.
-function respond(data: TriageOutput, model: string) {
+// The refund verdict is computed here from the facts, which stay internal. The
+// suggested reply is written for the customer, so it passes the same output
+// guard as a chat answer, and code writes it when it is about a refund.
+function respond({ refund_facts, ...data }: TriageModelOutput, model: string) {
+  const refund_eligible = refundEligible(data.category, refund_facts);
   const guarded = guardAnswer(data.suggested_reply);
-  return NextResponse.json(
-    { ...data, suggested_reply: guarded.text },
+  const suggested_reply = customerReply(
+    guarded.text,
+    data.category,
+    refund_facts.request,
+    refund_eligible
+  );
+  return NextResponse.json<TriageOutput>(
+    { ...data, refund_eligible, suggested_reply },
     {
       headers: {
         [MODEL_HEADER]: model,

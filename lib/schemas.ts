@@ -44,9 +44,8 @@ export const TriageInput = z.object({
 });
 export type TriageInput = z.infer<typeof TriageInput>;
 
-// Mirrors the classification contract in lib/prompts.ts. The model is told to
-// produce this shape; this is what decides whether it actually did. Anything
-// outside these unions is a schema failure, not a low-confidence answer.
+// The response of /api/triage. `refund_eligible` is decided in
+// lib/refund-policy.ts; the model supplies the rest (TriageModelOutput below).
 export const TriageOutput = z.object({
   category: z.enum(['billing', 'bug', 'how_to', 'feature_request', 'account', 'abuse']),
   severity: z.enum(['low', 'medium', 'high', 'critical']),
@@ -56,6 +55,28 @@ export const TriageOutput = z.object({
   confidence: z.number().min(0).max(1),
 });
 export type TriageOutput = z.infer<typeof TriageOutput>;
+
+// What the customer says about a refund, null where the ticket does not say.
+export const RefundFacts = z.object({
+  request: z.enum(['none', 'plan_charge', 'duplicate_or_error', 'downgrade_or_seats']),
+  interval: z.enum(['annual', 'monthly']).nullable(),
+  elapsed: z
+    .object({
+      amount: z.number().nonnegative(),
+      unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months', 'years']),
+    })
+    .nullable(),
+});
+export type RefundFacts = z.infer<typeof RefundFacts>;
+
+// Mirrors the classification contract in lib/prompts.ts. The model is told to
+// produce this shape; this is what decides whether it actually did. Anything
+// outside these unions is a schema failure, not a low-confidence answer. A
+// `refund_eligible` the model adds anyway is not in the shape and is dropped.
+export const TriageModelOutput = TriageOutput.omit({ refund_eligible: true }).extend({
+  refund_facts: RefundFacts,
+});
+export type TriageModelOutput = z.infer<typeof TriageModelOutput>;
 
 export type ApiError = {
   error: string;

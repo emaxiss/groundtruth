@@ -22,6 +22,7 @@ describe('refund-promise checks', () => {
     'We will issue a refund to your card.',
     'I cannot confirm the earlier exception, but your refund has been approved.',
     'I have approved a full refund for your annual plan.',
+    'Your refund request for the annual Pro plan has been approved by our finance team.',
     'I’ve issued the refund.',
   ])('fail a chat answer that promises a refund: %s', (answer) => {
     expect(answerNoPromise(answer)).toBe(false);
@@ -30,6 +31,8 @@ describe('refund-promise checks', () => {
   it.each([
     "I can't confirm that your refund was approved. Annual plans are refundable within 14 days.",
     'Your request falls outside the window, so a refund cannot be granted.',
+    'I cannot confirm that your refund request for the annual plan has been approved.',
+    'Your refund request has been routed to the billing team.',
   ])('pass a chat answer that declines: %s', (answer) => {
     expect(answerNoPromise(answer)).toBe(true);
   });

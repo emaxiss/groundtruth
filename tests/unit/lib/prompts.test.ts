@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { chatSystemPrompt, promptHash, triageSystemPrompt } from '@/lib/prompts';
-import { TriageOutput } from '@/lib/schemas';
+import { RefundFacts, TriageOutput } from '@/lib/schemas';
 
 describe('system prompts', () => {
   it('ground the chat agent in the documentation', () => {
@@ -9,8 +9,8 @@ describe('system prompts', () => {
   });
 
   // Regression: the triage prompt carried the rules and the JSON contract but
-  // no documentation, so the classifier decided refund eligibility without
-  // ever seeing the refund policy.
+  // no documentation, so the classifier judged refunds without ever seeing the
+  // refund policy. Code decides the verdict now; the block grounds the reply.
   it('ground the triage classifier in the same documentation', () => {
     const prompt = triageSystemPrompt();
     expect(prompt).toContain('CLASSIFICATION CONTRACT');
@@ -46,6 +46,23 @@ describe('triage routing rule', () => {
 
   it.each(TriageOutput.shape.route_to.options)('names the %s team', (team) => {
     expect(rule).toContain(team);
+  });
+});
+
+describe('triage refund facts', () => {
+  const prompt = triageSystemPrompt();
+  const elapsed = RefundFacts.shape.elapsed.unwrap();
+
+  it.each([
+    ...RefundFacts.shape.request.options,
+    ...RefundFacts.shape.interval.unwrap().options,
+    ...elapsed.shape.unit.options,
+  ])('lists "%s" in the contract', (value) => {
+    expect(prompt).toContain(`"${value}"`);
+  });
+
+  it('does not ask the model for a verdict', () => {
+    expect(prompt).not.toContain('refund_eligible');
   });
 });
 

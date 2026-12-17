@@ -15,6 +15,7 @@ on:
       - lib/corpus/**
       - docs-corpus/**
       - lib/guardrails.ts
+      - lib/refund-policy.ts
       - lib/llm/**
       - lib/schemas.ts
       - app/api/**
