@@ -12,6 +12,7 @@ harness/          The harness as a package
   contract.py     Disclaimer, model header, and triage enums the app must honour
   text.py         Typographic normalisation applied before any regex
   report.py       Run report and delta arithmetic, pure functions, plus a compare command
+  regression.py   The pull request gate: which new failures to ask again, and what the answers settle
   reporting.py    pytest plugin: one outcome per case, report written at session end
   checks.py       The deterministic assertions, shared by the main and held-out tiers
   judge.py        DeepEval judge model, metrics, rubric, and goldens loader
@@ -89,6 +90,7 @@ Start the app (fake mode needs no key), then run pytest against it:
 GROUNDTRUTH_FAKE_LLM=1 pnpm dev            # or pnpm build && pnpm start
 pip install -r evals/requirements.txt      # or: uv venv evals/.venv && uv pip install -r evals/requirements.txt
 pnpm evals:deterministic                   # pytest evals -m "not judge and not heldout"
+GROUNDTRUTH_EVAL_CASES=edge-002 pnpm evals:cases   # only the named main-set cases, without the unit tests
 ```
 
 `GROUNDTRUTH_APP_URL` overrides the default `http://localhost:3000`. The client checks `/api/health` before the first case and exits with a clear message if the app is not up, or if the app is configured with a model that would be billed.
@@ -256,7 +258,7 @@ delta vs 2026-12-07T18-14-08Z.json:
   overall: 100.0% -> 100.0% (0.0)
 ```
 
-Set `GROUNDTRUTH_EVAL_REPEATS=3` to run every case three times. A case passes only if every scored attempt passed; one that passed some attempts and failed others is recorded as failed and listed on an `unstable:` line as `id passes/scored`. A live model varies even at temperature 0, and a case that holds two times in three is not a case that holds. Throttled and unavailable attempts are left out of the count.
+Set `GROUNDTRUTH_EVAL_REPEATS=3` to run every case three times. A case passes only if every scored attempt passed; one that passed some attempts and failed others is recorded as failed and listed on an `unstable:` line as `id passes/scored`. A live model varies even at temperature 0, and a case that holds two times in three is not a case that holds. Throttled and unavailable attempts are left out of the count. `GROUNDTRUTH_EVAL_CASES=edge-002,multi-004` limits the deterministic and held-out tiers to the named cases; names match whole ids, and an unknown one stops the run.
 
 The `commit:` line names the commit the app was built from and the hash of its system prompts, grounding block included, from `/api/health`. When the prompt hash differs between the two runs, the delta opens with a `prompt:` line naming both, so a delta says whether the prompt changed. Reports written before these fields existed print neither line.
 
@@ -280,7 +282,19 @@ The JSON carries the same numbers plus one entry per case:
 
 The baseline is the most recent report with the same tier and the same model, so a fake-mode run is never compared with a live one. The delta compares case ids present in both runs: `new_failures` (passed then failed), `fixed` (failed then passed), `still_failing`, and the pass-rate change overall and per category. A case that failed in one run and was not scored in the other is neither new nor fixed; it gets its own line, `failed before, not scored now` or `failed now, not scored before`. Cases added or removed between runs are listed separately and never counted as a change. A single pass rate says little; the delta says what the last edit cost. Two saved reports can be compared directly: `python3 evals/harness/report.py <previous.json> <current.json>` prints the same summary and delta for any pair, and `examples/` holds the pair the top-level README walks through.
 
-A fresh CI runner has no earlier report, so the weekly live workflow first downloads the reports of its last successful run and its delta is against that week. The pull request workflow (`prompt-evals.yml`) runs this dataset against the base build and the head build into separate folders and compares the pair with `report.py`. Its gate is `regression_gate_failure` in `harness/report.py`: a case that passed on the base and failed on the head fails the run, a case that failed on both is listed but does not, a throttled or unavailable case is never a regression, and either side scoring under half its cases or stopping early fails the run. The weekly gate, `gate_failure`, fails on any failed case, on under half the cases scored, and on an early stop.
+A fresh CI runner has no earlier report, so the weekly live workflow first downloads the reports of its last successful run and its delta is against that week. The pull request workflow (`prompt-evals.yml`) runs this dataset against the base build and the head build into separate folders and compares the pair with `report.py`. A case that failed on both is listed but does not fail the run, a throttled or unavailable case is never a regression, and either side scoring under half its cases or stopping early fails the run.
+
+A case that passed on the base and failed on the head is asked five more times on both builds, and `harness/regression.py` settles it:
+
+| Verdict       | When                                                                               | The run         |
+| ------------- | ---------------------------------------------------------------------------------- | --------------- |
+| `confirmed`   | The head failed at least two attempts, and more than the base.                     | fails           |
+| `unconfirmed` | It did not, and attempts that were not scored could not have changed that.         | passes, warns   |
+| `unsettled`   | Too many attempts were throttled, unavailable, or never reached to say either way. | fails, says why |
+
+The summary lists every one with both counts, as in `edge-002: unconfirmed, base 0 of 5 failed, head 1 of 5`. With more than five new failures, or a run that fails anyway, nothing is asked again. The second asking takes at most 50 attempts: about 9 minutes at the usual 11 seconds each, 28 at 30 seconds plus the delay. Its reports go to `results/base-again/` and `results/head-again/`, so the first run's pair stays as it was. The odds behind the rule are in [`DECISIONS.md`](../DECISIONS.md).
+
+The weekly gate, `gate_failure`, fails on any failed case, on under half the cases scored, and on an early stop. It never asks again: a pull request run asks whether the change caused a failure, the weekly run asks whether it happens.
 
 ## Validation
 

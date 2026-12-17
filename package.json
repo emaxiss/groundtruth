@@ -28,6 +28,7 @@
     "evals:typecheck": "cd evals && python3 -m mypy",
     "evals:unit": "cd evals && python3 -m pytest tests --cov --cov-report=term",
     "evals:deterministic": "python3 -m pytest evals -m \"not judge and not heldout\"",
+    "evals:cases": "python3 -m pytest evals/suites/test_deterministic.py",
     "evals:heldout": "python3 -m pytest evals -m heldout -p no:deepeval",
     "evals:judge": "python3 -m pytest evals -m \"judge and not agreement\"",
     "evals:agreement": "python3 -m pytest evals -m agreement",

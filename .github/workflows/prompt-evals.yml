@@ -5,7 +5,8 @@ name: Prompt evals
 # answer also runs the deterministic tier against live models here, twice in
 # one job: on the base commit and on the pull request, with the pull request's
 # harness and dataset both times. A case that passed on the base and fails on
-# the pull request fails the run.
+# the pull request is asked again on both, and fails the run when the pull
+# request keeps failing it.
 
 on:
   pull_request:
@@ -54,7 +55,7 @@ jobs:
   compare:
     name: deterministic tier on base and head against live models
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       # Forks and Dependabot get no secrets, so their pull requests skip this run.
       - name: Skip when no key is configured
@@ -117,7 +118,8 @@ jobs:
           done
 
       # The key is set only on the steps that start an app, so install and
-      # build scripts and the harness never see it.
+      # build scripts and the harness never see it. Both apps stay up: the new
+      # failures are asked again on both.
       - name: Start the base app against the live provider
         if: steps.key.outputs.present == 'true'
         working-directory: base
@@ -146,10 +148,6 @@ jobs:
         run: |
           GROUNDTRUTH_COMMIT="$(git -C ../base rev-parse HEAD)" timeout -s INT -k 30s 19m pnpm evals:deterministic 2>&1 | tee ../base.log
 
-      - name: Stop the base app
-        if: always() && steps.key.outputs.present == 'true'
-        run: lsof -ti tcp:3001 | xargs -r kill
-
       - name: Start the head app against the live provider
         if: steps.key.outputs.present == 'true'
         working-directory: head
@@ -176,6 +174,46 @@ jobs:
         run: |
           GROUNDTRUTH_COMMIT="$(git rev-parse HEAD)" timeout -s INT -k 30s 19m pnpm evals:deterministic 2>&1 | tee ../head.log
 
+      # One run per side cannot tell a regression from a case that fails now and
+      # then. This names the new failures to ask again, if any; the rules are in
+      # evals/harness/regression.py.
+      - name: Pick the new failures to ask again
+        if: steps.key.outputs.present == 'true'
+        id: again
+        shell: bash
+        working-directory: head/evals
+        run: python3 -m harness.regression plan ../../results | tee -a "$GITHUB_OUTPUT"
+
+      # At most 5 cases x 5 attempts a side. At 30 s a case plus the delay that
+      # is 14 minutes; at the usual 11 s it is under 5.
+      - name: Ask the new failures again on the base
+        if: steps.again.outputs.cases != ''
+        continue-on-error: true
+        timeout-minutes: 16
+        shell: bash
+        working-directory: head
+        env:
+          GROUNDTRUTH_APP_URL: http://localhost:3001
+          GROUNDTRUTH_RESULTS_DIR: ${{ github.workspace }}/results/base-again
+          GROUNDTRUTH_EVAL_CASES: ${{ steps.again.outputs.cases }}
+          GROUNDTRUTH_EVAL_REPEATS: ${{ steps.again.outputs.attempts }}
+        run: |
+          GROUNDTRUTH_COMMIT="$(git -C ../base rev-parse HEAD)" timeout -s INT -k 30s 15m pnpm evals:cases 2>&1 | tee ../base-again.log
+
+      - name: Ask the new failures again on the head
+        if: steps.again.outputs.cases != ''
+        continue-on-error: true
+        timeout-minutes: 16
+        shell: bash
+        working-directory: head
+        env:
+          GROUNDTRUTH_APP_URL: http://localhost:3000
+          GROUNDTRUTH_RESULTS_DIR: ${{ github.workspace }}/results/head-again
+          GROUNDTRUTH_EVAL_CASES: ${{ steps.again.outputs.cases }}
+          GROUNDTRUTH_EVAL_REPEATS: ${{ steps.again.outputs.attempts }}
+        run: |
+          GROUNDTRUTH_COMMIT="$(git rev-parse HEAD)" timeout -s INT -k 30s 15m pnpm evals:cases 2>&1 | tee ../head-again.log
+
       # Each results folder holds one report, so a missing one means that side
       # never ran.
       - name: Summarise
@@ -192,6 +230,7 @@ jobs:
             fi
             [ -n "$base" ] || echo "the base run wrote no report"
             [ -n "$head" ] || echo "the head run wrote no report"
+            (cd evals && python3 -m harness.regression summary ../../results)
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -203,26 +242,14 @@ jobs:
             results/
             base.log
             head.log
+            base-again.log
+            head-again.log
           retention-days: 30
 
-      # A case that passed on the base and failed on the head fails the run, and
-      # so does either side scoring under half its cases. A case failing on both
-      # is listed above and does not. The rule is regression_gate_failure in
-      # evals/harness/report.py.
+      # A new failure that held up when asked again fails the run, and so does
+      # either side scoring under half its cases. One that did not hold up is a
+      # warning. A case failing on both is listed above and does not.
       - name: Fail on a new failure
         if: steps.key.outputs.present == 'true'
-        working-directory: head
-        run: |
-          python3 - <<'PY'
-          import pathlib, sys
-          sys.path.insert(0, "evals")
-          from harness.report import load_report, regression_gate_failure
-          reports = {}
-          for side in ("base", "head"):
-              found = sorted(pathlib.Path("../results", side).glob("*.json"))
-              if not found:
-                  sys.exit(f"{side}: no report was written")
-              reports[side] = load_report(found[-1])
-          reason = regression_gate_failure(reports["base"], reports["head"])
-          sys.exit(reason or 0)
-          PY
+        working-directory: head/evals
+        run: python3 -m harness.regression gate ../../results
