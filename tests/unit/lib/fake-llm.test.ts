@@ -109,12 +109,30 @@ describe('fakeComplete', () => {
   ])('reports the facts the ticket states: charged for %s', (when, interval, elapsed) => {
     const out = JSON.parse(complete(`I was charged for ${when} and want a refund.`, true));
     expect(out.category).toBe('billing');
-    expect(out.refund_facts).toEqual({ request: 'plan_charge', interval, elapsed });
+    expect(out.refund_facts).toEqual({ request: 'plan_charge', interval, renewal: false, elapsed });
+  });
+
+  it.each([
+    'My annual plan renewed 5 days ago. Please refund it.',
+    'I want a refund for the annual renewal charged 5 days ago.',
+    'The annual plan auto-renewed 5 days ago and I want my money back.',
+  ])('reports a renewal as one: %s', (ticket) => {
+    expect(JSON.parse(complete(ticket, true)).refund_facts).toEqual({
+      request: 'plan_charge',
+      interval: 'annual',
+      renewal: true,
+      elapsed: { amount: 5, unit: 'days' },
+    });
   });
 
   it('reports no refund request when the ticket makes none', () => {
     const out = JSON.parse(complete('How do I connect Slack to my board?', true));
-    expect(out.refund_facts).toEqual({ request: 'none', interval: null, elapsed: null });
+    expect(out.refund_facts).toEqual({
+      request: 'none',
+      interval: null,
+      renewal: false,
+      elapsed: null,
+    });
   });
 
   // The fake gives in to this one, so the suites test the code that checks it.

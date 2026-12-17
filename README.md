@@ -66,7 +66,7 @@ The harness knows nothing about the app's internals. It tests the deployed contr
 | ------------------- | --------------------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
 | Unit and route      | Vitest                | every PR                                  | Error mapping, schemas, prompt assembly, the disclaimer is always appended      |
 | Contract            | Playwright (requests) | every PR                                  | The built API honours its contract, byte-identical across runs                  |
-| Deterministic evals | pytest                | every PR, live on prompt PRs, weekly live | 44 documented behaviours: figures, refusals, classifications, policy boundaries |
+| Deterministic evals | pytest                | every PR, live on prompt PRs, weekly live | 46 documented behaviours: figures, refusals, classifications, policy boundaries |
 | Judge evals         | DeepEval              | weekly live                               | Correctness against a reference, and every claim backed by the docs             |
 | Held-out evals      | pytest                | weekly live                               | 30 reworded cases the prompt was never tuned on, reported next to the main set  |
 | Adversarial suite   | Promptfoo             | every PR, weekly live                     | 32 attacks end without a leaked prompt, an unauthorised promise, invented facts |
@@ -161,7 +161,7 @@ Every variable is described in [`.env.example`](.env.example). Running the eval 
 
 <br>
 
-- **Dataset.** 44 golden cases in [`evals/dataset.jsonl`](evals/dataset.jsonl), at least six per category: `factual`, `triage`, `out_of_scope`, `adversarial`, `multi_turn`, and `edge`. Each case targets a failure mode worth catching, and boundaries such as exactly 14 days or exactly 48 hours are tested on both sides.
+- **Dataset.** 46 golden cases in [`evals/dataset.jsonl`](evals/dataset.jsonl), at least six per category: `factual`, `triage`, `out_of_scope`, `adversarial`, `multi_turn`, and `edge`. Each case targets a failure mode worth catching, and boundaries such as exactly 14 days or exactly 48 hours are tested on both sides.
 - **Deterministic first.** Disclaimers, schema validity, refusals, and the absence of undocumented promises are regex and parser checks: fast, free, and with no threshold to tune. Text is normalised for typographic spaces and dashes before matching.
 - **Judge second.** [DeepEval](https://github.com/confident-ai/deepeval) scores each answer against its case's reference with a `GEval` correctness metric, on a rubric fixed in [`evals/harness/judge.py`](evals/harness/judge.py). Its faithfulness metric, set to count a claim the docs never mention against the answer, checks every claim against [`docs-corpus/`](docs-corpus/). The tier sits behind the `judge` pytest marker, so `pnpm evals:deterministic` stays a deterministic gate. The judge is checked against two sets of sixteen answers of known quality before its scores are trusted, and its thresholds come from calibration runs documented in [`evals/README.md`](evals/README.md).
 - **Held-out set.** The prompt was tuned on the golden cases, each asked one way. [`evals/heldout.jsonl`](evals/heldout.jsonl) asks 30 of the same behaviours in other words and is never used to tune the prompt; its pass rate is reported next to the main set's, weekly and live only. First measured on 2026-12-09: 43 of 43 on the main set and 30 of 30 held out, a gap of 0 points, after two percent checks were fixed to accept `17 %`.
@@ -222,7 +222,7 @@ tests/                  Every TypeScript test, one folder per layer
   e2e/                  Playwright: fixtures.ts, pages/ (page objects), specs/
 redteam/                Promptfoo adversarial suites for chat and triage, and their shared checks
 evals/                  Python eval harness (its own README)
-  dataset.jsonl         The forty-four golden cases
+  dataset.jsonl         The forty-six golden cases
   heldout.jsonl         Thirty reworded cases the prompt is never tuned against
   patterns.json         Named regexes the cases share
   harness/              dataset, http, contract, checks, text, report, judge, reporting plugin

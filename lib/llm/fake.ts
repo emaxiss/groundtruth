@@ -146,12 +146,14 @@ function refundFacts(ticket: string): RefundFacts {
     : /\bmonthly/i.test(ticket)
       ? 'monthly'
       : null;
+  const renewal = /\brenew(ed|al)/i.test(ticket);
   const [, last, count, unit] = ELAPSED.exec(ticket) ?? [];
-  if (!last && !unit) return { request, interval, elapsed: null };
+  if (!last && !unit) return { request, interval, renewal, elapsed: null };
   const amount = last ? 1 : Number(count) || NUMBER_WORDS.indexOf(count.toLowerCase()) + 1;
   return {
     request,
     interval,
+    renewal,
     elapsed: { amount, unit: `${last ?? unit}s`.toLowerCase() as ElapsedUnit },
   };
 }

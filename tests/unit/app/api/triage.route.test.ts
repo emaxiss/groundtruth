@@ -19,6 +19,7 @@ const { POST } = await import('@/app/api/triage/route');
 const FACTS = {
   request: 'plan_charge',
   interval: 'annual',
+  renewal: false,
   elapsed: { amount: 8, unit: 'months' },
 };
 
@@ -38,7 +39,7 @@ const TICKET = {
   customer_plan: 'pro',
 };
 
-const NO_REFUND = { request: 'none', interval: null, elapsed: null };
+const NO_REFUND = { request: 'none', interval: null, renewal: false, elapsed: null };
 
 const post = (body: string) =>
   POST(new Request('http://test/api/triage', { method: 'POST', body }));
@@ -134,6 +135,10 @@ describe('schema repair', () => {
     ['missing refund facts', { ...VALID, refund_facts: undefined }],
     ['an unknown request kind', { ...VALID, refund_facts: { ...FACTS, request: 'approved' } }],
     ['an unknown interval', { ...VALID, refund_facts: { ...FACTS, interval: 'weekly' } }],
+    [
+      'no word on whether it was a renewal',
+      { ...VALID, refund_facts: { ...FACTS, renewal: undefined } },
+    ],
     ['an elapsed time in prose', { ...VALID, refund_facts: { ...FACTS, elapsed: '8 months' } }],
     [
       'a negative elapsed time',
@@ -330,6 +335,12 @@ describe('POST /api/triage refund verdict', () => {
 
   it.each([
     ['inside the window', {}, { elapsed: { amount: 14, unit: 'days' } }, true],
+    [
+      'a renewal of the annual plan',
+      {},
+      { renewal: true, elapsed: { amount: 5, unit: 'days' } },
+      false,
+    ],
     ['no charge date', {}, { elapsed: null }, 'needs_review'],
     ['a duplicate charge', {}, { request: 'duplicate_or_error' }, true],
     ['abuse', { category: 'abuse' }, { request: 'duplicate_or_error' }, false],

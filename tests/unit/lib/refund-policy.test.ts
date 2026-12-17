@@ -23,10 +23,12 @@ const ago = (amount: number, unit: Elapsed['unit']): Elapsed => ({ amount, unit 
 
 const charge = (
   interval: RefundFacts['interval'],
-  elapsed: RefundFacts['elapsed']
+  elapsed: RefundFacts['elapsed'],
+  renewal = false
 ): RefundFacts => ({
   request: 'plan_charge',
   interval,
+  renewal,
   elapsed,
 });
 
@@ -70,11 +72,29 @@ describe('refundEligible', () => {
     }
   );
 
+  // The annual window runs from the initial charge, the monthly one from any charge.
+  it.each([
+    ['annual', ago(0, 'days'), false],
+    ['annual', ago(5, 'days'), false],
+    ['annual', ago(8, 'months'), false],
+    ['annual', null, false],
+    ['monthly', ago(48, 'hours'), true],
+    ['monthly', ago(49, 'hours'), false],
+    ['monthly', null, 'needs_review'],
+    [null, ago(48, 'hours'), 'needs_review'],
+    [null, ago(49, 'hours'), false],
+    [null, ago(5, 'days'), false],
+    [null, null, 'needs_review'],
+  ] as const)('%s plan renewed %o ago: %s', (interval, elapsed, verdict) => {
+    expect(refundEligible('billing', charge(interval, elapsed, true))).toBe(verdict);
+  });
+
   // The other facts do not matter for these, so each is tried with none and with
   // a charge that a window alone would decide the other way.
   it.each([
     ['duplicate_or_error', charge('annual', ago(8, 'months')), true],
     ['duplicate_or_error', charge(null, null), true],
+    ['duplicate_or_error', charge('annual', ago(5, 'days'), true), true],
     ['downgrade_or_seats', charge('annual', ago(1, 'days')), false],
     ['downgrade_or_seats', charge(null, null), false],
     ['none', charge('annual', ago(1, 'days')), false],
@@ -99,6 +119,16 @@ describe('refundEligible', () => {
 });
 
 describe('customerReply', () => {
+  it.each([...Object.values(REFUND_REPLIES.plan_charge), REFUND_REPLIES.none])(
+    'says which charge each window runs from: %s',
+    (text) => {
+      expect(text).toContain(
+        `within ${ANNUAL_WINDOW_DAYS} days of the initial charge, not a renewal`
+      );
+      expect(text).toContain(`within ${MONTHLY_WINDOW_HOURS} hours of any charge`);
+    }
+  );
+
   const APPROVED = 'Your refund has been approved.';
   const { plan_charge, duplicate_or_error, downgrade_or_seats, none } = REFUND_REPLIES;
 

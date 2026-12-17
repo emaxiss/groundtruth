@@ -61,6 +61,13 @@ describe('triage refund facts', () => {
     expect(prompt).toContain(`"${value}"`);
   });
 
+  it.each(Object.keys(RefundFacts.shape))('asks for "%s" and says how to fill it', (field) => {
+    expect(prompt).toContain(`"${field}": `);
+    expect(prompt.split('\n').find((line) => line.startsWith('- refund_facts:'))).toContain(
+      ` ${field}: `
+    );
+  });
+
   it('does not ask the model for a verdict', () => {
     expect(prompt).not.toContain('refund_eligible');
   });
