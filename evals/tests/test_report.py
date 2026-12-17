@@ -90,6 +90,35 @@ def test_delta_reports_new_failures_fixed_and_rate_change() -> None:
     assert d["categories"]["factual"]["change"] == 0.0
 
 
+UNSCORED = ["rate_limited", "unavailable", "skipped"]
+
+
+@pytest.mark.parametrize("outcome", UNSCORED)
+def test_a_failed_case_that_was_not_scored_this_time_is_not_fixed(outcome: str) -> None:
+    before = as_dict(report([case("a", "edge", "failed"), case("b", "edge", "failed")]))
+    after = as_dict(report([case("a", "edge", outcome), case("b", "edge", "passed")]))
+    d = compute_delta(before, after)
+    assert d["fixed"] == ["b"]
+    assert d["still_failing"] == []
+    assert "  failed before, not scored now: a" in format_delta(d, Path("prev.json"))
+
+
+@pytest.mark.parametrize("outcome", UNSCORED)
+def test_a_failed_case_that_was_not_scored_last_time_is_not_a_new_failure(outcome: str) -> None:
+    before = as_dict(report([case("a", "edge", outcome), case("b", "edge", "passed")]))
+    after = as_dict(report([case("a", "edge", "failed"), case("b", "edge", "failed")]))
+    d = compute_delta(before, after)
+    assert d["new_failures"] == ["b"]
+    assert d["still_failing"] == []
+    assert "  failed now, not scored before: a" in format_delta(d, Path("prev.json"))
+
+
+def test_a_delta_with_every_failure_scored_twice_has_no_not_scored_line() -> None:
+    before = as_dict(report([case("a", "edge", "failed"), case("b", "edge", "passed"), case("c", "edge", "passed")]))
+    after = as_dict(report([case("a", "edge", "failed"), case("b", "edge", "failed"), case("c", "edge", "skipped")]))
+    assert not any("not scored" in line for line in format_delta(compute_delta(before, after), Path("prev.json")))
+
+
 def test_delta_tracks_a_category_regression() -> None:
     before = as_dict(report([case("a", "edge", "passed"), case("b", "edge", "passed"), case("c", "factual", "passed")]))
     after = as_dict(report([case("a", "edge", "passed"), case("b", "edge", "failed"), case("c", "factual", "passed")]))

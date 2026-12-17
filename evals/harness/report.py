@@ -232,13 +232,11 @@ def compute_delta(previous: dict[str, Any], current: dict[str, Any]) -> dict[str
     prev_cases = {c["id"]: c for c in previous["cases"]}
     curr_cases = {c["id"]: c for c in current["cases"]}
 
-    def failing(c: dict[str, Any]) -> bool:
-        return bool(c["outcome"] == "failed")
-
     common = sorted(set(prev_cases) & set(curr_cases))
-    new_failures = [i for i in common if not failing(prev_cases[i]) and failing(curr_cases[i])]
-    fixed = [i for i in common if failing(prev_cases[i]) and not failing(curr_cases[i])]
-    still_failing = [i for i in common if failing(prev_cases[i]) and failing(curr_cases[i])]
+
+    def changed(before: str, after: str) -> list[str]:
+        return [i for i in common if _scored(prev_cases[i]) == before and _scored(curr_cases[i]) == after]
+
     added = sorted(set(curr_cases) - set(prev_cases))
     removed = sorted(set(prev_cases) - set(curr_cases))
 
@@ -255,14 +253,22 @@ def compute_delta(previous: dict[str, Any], current: dict[str, Any]) -> dict[str
     after_total = rate(current["totals"])
     return {
         "prompt": {"before": previous.get("prompt_hash"), "after": current.get("prompt_hash")},
-        "new_failures": new_failures,
-        "fixed": fixed,
-        "still_failing": still_failing,
+        "new_failures": changed("passed", "failed"),
+        "fixed": changed("failed", "passed"),
+        "still_failing": changed("failed", "failed"),
+        "failed_then_unscored": changed("failed", "unscored"),
+        "unscored_then_failed": changed("unscored", "failed"),
         "added": added,
         "removed": removed,
         "overall": {"before": before_total, "after": after_total, "change": _change(before_total, after_total)},
         "categories": categories,
     }
+
+
+def _scored(case: dict[str, Any]) -> str:
+    """`passed`, `failed`, or `unscored`: a case the provider dropped or the run never reached did neither."""
+    outcome: str = case["outcome"]
+    return outcome if outcome in ("passed", "failed") else "unscored"
 
 
 def _change(before: float | None, after: float | None) -> float | None:
@@ -346,6 +352,10 @@ def format_delta(delta: dict[str, Any] | None, previous_path: Path | None) -> li
     ]
     if delta["still_failing"]:
         lines.append(f"  still failing: {names(delta['still_failing'])}")
+    if delta["failed_then_unscored"]:
+        lines.append(f"  failed before, not scored now: {names(delta['failed_then_unscored'])}")
+    if delta["unscored_then_failed"]:
+        lines.append(f"  failed now, not scored before: {names(delta['unscored_then_failed'])}")
     if delta["added"] or delta["removed"]:
         lines.append(f"  cases added: {names(delta['added'])} · removed: {names(delta['removed'])}")
     o = delta["overall"]
