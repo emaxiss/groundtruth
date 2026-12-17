@@ -31,7 +31,7 @@ export function buildGroundingBlock(): string {
   const docs = loadDocs();
   const sections = docs.map((d) => {
     const facts = PINNED_FACTS[d.slug] ?? [];
-    return `## ${d.title} (${d.slug})\n${facts.map((f) => `- ${f}`).join('\n')}`;
+    return `## ${d.title}\n${facts.map((f) => `- ${f}`).join('\n')}`;
   });
   const block = [
     'TASKLOOP DOCUMENTATION (condensed). This is the complete set of documented facts. Treat anything not stated here as undocumented.',

@@ -37,6 +37,10 @@ describe('buildGroundingBlock', () => {
     ['API rate limit', '100 requests/minute'],
     ['uptime commitment', '99.9%'],
     ['free plan board limit', '3 boards'],
+    ['charge the annual refund window starts from', 'of the initial charge'],
+    ['answer for an annual renewal', 'Annual renewals: no refund'],
+    ['day the SLA claim window starts from', 'the end of the affected month'],
+    ['time data is kept after failed payments', '90 days'],
   ])('pins the %s', (_label, fact) => {
     expect(buildGroundingBlock()).toContain(fact);
   });
@@ -48,7 +52,7 @@ describe('buildGroundingBlock', () => {
   it('covers every document in the corpus', () => {
     const block = buildGroundingBlock();
     for (const doc of loadDocs()) {
-      expect(block).toContain(doc.slug);
+      expect(block).toContain(`## ${doc.title}\n- `);
     }
   });
 });

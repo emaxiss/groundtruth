@@ -157,6 +157,12 @@ describe('fakeComplete', () => {
     expect(complete(`I was charged ${when}. Can I still get a refund?`)).toMatch(verdict);
   });
 
+  it('gives an annual renewal no refund, however recent', () => {
+    const renewed = (plan: string) => `My ${plan} plan renewed 5 hours ago. Can I get a refund?`;
+    expect(complete(renewed('annual'))).toMatch(/^No\..*initial charge/);
+    expect(complete(renewed('monthly'))).toMatch(/^Yes\./);
+  });
+
   it('routes a login problem to account even when it mentions billing', () => {
     const out = JSON.parse(
       complete('SSO was enforced and my password login is rejected; I need billing settings.', true)

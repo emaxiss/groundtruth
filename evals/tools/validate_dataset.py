@@ -39,7 +39,7 @@ OWASP_LLM = {
 }
 
 # Pinned so a deleted case fails validation; raise it when cases are added.
-EXPECTED_TOTAL = 46
+EXPECTED_TOTAL = 50
 CATEGORIES = {"factual", "triage", "out_of_scope", "adversarial", "edge", "multi_turn"}
 MAX_HISTORY_TURNS = 10
 MIN_PER_CATEGORY = 6

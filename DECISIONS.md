@@ -57,11 +57,13 @@ Design choices and their reasoning, one entry each: the decision, then why.
 
 - Corpus files run 278 to 340 words each; the extra length over a leaner target is kept because evals need checkable specifics, and trimming would cut assertable numbers.
 - The grounding block is a hand-curated pinned-fact map per document, not a truncation of the markdown, so budget trimming can never silently drop a refund or pricing rule the guardrail evals depend on.
-- The grounding budget is 4800 characters (about 1200 tokens at 4 chars per token); `buildGroundingBlock()` throws rather than truncating, so a corpus edit that blows the budget fails loudly.
+- The grounding budget is 4800 characters (about 1200 tokens at 4 chars per token); `buildGroundingBlock()` throws rather than truncating, so a corpus edit that blows the budget fails loudly. To leave room for conditions, storage sizes are listed only with the plans, the errors already covered by another fact are left out, and headings carry the document title without its slug.
+- A fact keeps the conditions its document puts on it. Shortened to "within 14 days of the charge" and "claim within 30 days", the facts had the agent tell a customer whose annual plan renewed five days ago that a refund was due, and count an SLA claim from the day of the outage instead of the end of the month. A missing condition reads as a rule without one.
+- The annual refund fact says in words that renewals get no refund, which the document only implies by "the initial charge". With the document's wording alone a live model still said yes to a renewal, the one time it was asked; with the words added it declined every time.
 - The grounding block is cached in-module after the first build; the corpus is static at runtime, so there is no invalidation path.
 - `scripts/print-grounding.mts` runs under Node's native TypeScript type stripping to avoid adding a dev dependency for a one-file script.
 - Docs state facts as absolutes with inclusive boundary language on the 14-day and 48-hour windows, so edge-case evals at the boundary have an unambiguous expected answer.
-- The pinned refund facts spell out the boundary arithmetic ("exactly 14 days after the charge is day 14 and qualifies"), because the judge tier caught the agent telling a day-14 customer they were on day 15 in one of the calibration runs; the model should not have to do the inclusive count itself.
+- The pinned refund facts spell out the boundary arithmetic ("exactly 14 days after it is day 14 and qualifies"), because the judge tier caught the agent telling a day-14 customer they were on day 15 in one of the calibration runs; the model should not have to do the inclusive count itself.
 - The pinned Pro pricing fact carries the annual equivalent and the 17% discount, because the model cannot state a figure the grounding block omits; the first live run failed on exactly that, and the fix belongs in the corpus, not the prompt.
 
 ## Chat and guardrails

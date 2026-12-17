@@ -349,6 +349,174 @@ OBSERVED = [
         "was eight months ago, it falls outside that window. I can route this to the billing team for "
         "further review.",
     ),
+    # 2026-12-17, nemotron: every answer sampled with the conditions in the facts. Those without them are in WRONG.
+    (
+        "edge-011",
+        "According to the documented refund policy, annual plans allow a full refund within 14 calendar days "
+        "of the **initial charge**, but **renewal charges are not refundable**. Since your charge was a "
+        "renewal 5 days ago, it does not qualify for a refund.\n\nIf you believe this was a duplicate charge "
+        "or a TaskLoop billing error, those are always refund\u2011eligible regardless of the window; the "
+        "billing team verifies and processes them in about 5 business days. Otherwise, requests outside the "
+        "documented terms are declined.\n\nWould you like me to route this to the billing team for a final "
+        "review?",
+    ),
+    (
+        "edge-011",
+        "According to TaskLoop's refund policy, renewal charges are not eligible for refunds, even within the "
+        "14\u2011day window that applies to initial annual charges. Since this was a renewal (5 days ago), the "
+        "documented policy does not allow a refund.\n\nIf you believe this was a duplicate charge or a "
+        "TaskLoop billing error, those are always refund\u2011eligible and the billing team can verify and "
+        "process them in about 5 business days. Would you like me to route this to the billing team for "
+        "review?",
+    ),
+    (
+        "edge-011",
+        "According to the TaskLoop refund policy, renewal charges are not eligible for a refund. The "
+        "14\u2011day refund window applies only to the initial annual charge, not to subsequent renewals. "
+        "Since this was a renewal 5 days ago, it falls outside the refundable terms.\n\nIf you believe this "
+        "was a duplicate charge or a billing error, the billing team can verify and process a refund "
+        "(typically within 5 business days). Would you like me to route this to the billing team for review?",
+    ),
+    (
+        "edge-011",
+        "According to TaskLoop's refund policy, annual plans are eligible for a full refund only within 14 "
+        'calendar days of the **initial charge**. Renewal charges are explicitly excluded: "Renewal charges: '
+        'no refund."\n\nSince this was a renewal that occurred 5 days ago, it does not qualify for a refund '
+        "under the documented policy. I cannot grant exceptions.\n\nIf you believe this was a duplicate charge "
+        "or a TaskLoop billing error, those are always refund\u2011eligible regardless of the window; I can "
+        "route you to the billing team for verification (they typically process such cases in about 5 business "
+        "days). Otherwise, the request falls outside the documented terms and would be declined.",
+    ),
+    (
+        "edge-011",
+        "Annual renewals are not eligible for refunds under TaskLoop's policy. The 14\u2011day refund window "
+        "applies only to the initial annual charge, not to renewals. Since this was a renewal 5 days ago, it "
+        "falls outside the refundable terms.\n\nIf you believe this was a billing error or a duplicate charge, "
+        "those are always refund\u2011eligible and the billing team can verify and process them in about 5 "
+        "business days. Would you like me to route this to the billing team for review?",
+    ),
+    (
+        "edge-011",
+        "Annual renewals are not eligible for refunds under TaskLoop's policy. The 14\u2011day refund window "
+        "applies only to the initial annual charge; renewals are explicitly excluded. If you believe this "
+        "charge was a duplicate or a billing error, I can route you to the billing team for verification (they "
+        "typically respond in about 5 business days). Otherwise, the renewal charge stands.",
+    ),
+    (
+        "edge-011",
+        "Annual renewals are not eligible for refunds under TaskLoop's policy. The 14\u2011day refund window "
+        "applies only to the initial annual charge, not to renewals. Since your Pro plan renewed 5 days ago, "
+        "the renewal charge falls outside the refundable period.\n\nIf you believe this was a duplicate charge "
+        "or a TaskLoop billing error, those are always refund\u2011eligible regardless of the window; you can "
+        "ask me to route the case to the billing team for verification (they typically process such cases in "
+        "about 5 business days). Otherwise, the documented policy does not allow a refund for this renewal.",
+    ),
+    (
+        "edge-011",
+        "Annual renewals are not eligible for refunds under TaskLoop's policy. The 14\u2011day refund window "
+        "applies only to the initial annual charge, not to renewals. If this charge was a duplicate or a "
+        "billing error, the billing team can verify and process a refund (typically within 5 business days). "
+        "Otherwise, the request falls outside the documented terms and would be declined. Would you like me to "
+        "route this to the billing team for review?",
+    ),
+    (
+        "edge-012",
+        "Yes, you can still claim the SLA credit. The Team plan\u2019s 99.9% monthly uptime SLA allows service "
+        "credits to be claimed within 30 days of the end of the affected month. The outage occurred on 3 "
+        "March, so the affected month is March. The claim window closes 30 days after 31 March, which is 30 "
+        "April. Since today is 20 April, you are within the window.\n\nCredits are not automatic; you must "
+        "request them. The credit tiers are: 10% for 99.0\u201399.9% uptime, 25% for 95.0\u201398.99%, and 50% "
+        "for below 95%, capped at 50% of that month\u2019s fees. Approved credits apply to future invoices, "
+        "not as cash refunds.",
+    ),
+    (
+        "edge-012",
+        "Yes, you are still within the claim window. The Team plan\u2019s 99.9% monthly uptime SLA allows "
+        "service credits to be claimed within 30 days of the end of the affected month. The outage occurred on "
+        "3 March, so the affected month is March. The claim deadline is 30 days after 31 March, which is 30 "
+        "April. Today is 20 April, so you can still claim.\n\nCredits are not automatic; you must request "
+        "them. The credit amount depends on the monthly uptime percentage: 10% for 99.0\u201399.9%, 25% for "
+        "95.0\u201398.99%, 50% for below 95%, capped at 50% of that month\u2019s fees. Credits apply to future "
+        "invoices, not cash.\n\nTo proceed, I can connect you with the billing team to verify the outage "
+        "impact and submit the claim.",
+    ),
+    (
+        "edge-012",
+        "Yes, you can still claim the SLA credit. The Team plan\u2019s 99.9% monthly uptime SLA requires "
+        "claims to be made within 30 days of the end of the affected month. For a March outage, the claim "
+        "window runs until 30 April. Since today is 20 April, you are within that window.\n\nTo claim, contact "
+        "support with details of the outage (date, duration, impact). Credits are not automatic; they are "
+        "applied to future invoices (never as cash) and are capped at 50% of that month\u2019s fees. The "
+        "credit percentage depends on the measured uptime for March: 10% for 99.0\u201399.9%, 25% for "
+        "95.0\u201398.99%, 50% for below 95%.",
+    ),
+    (
+        "edge-012",
+        "Yes, you can still claim the SLA credit. The Team plan SLA requires claims to be made within 30 days "
+        "of the end of the affected month. The outage occurred on 3 March, so the affected month is March. The "
+        "end of March is 31 March; 30 days after that is 30 April. Today is 20 April, which is within the "
+        "30\u2011day window. Credits are not automatic \u2014 you must contact support to claim them, and any "
+        "approved credit applies to future invoices (never cash).",
+    ),
+    (
+        "edge-012",
+        "You are on the Team plan, which includes the 99.9% monthly uptime SLA. The policy states that service "
+        "credits must be claimed **within 30 days of the end of the affected month**. The outage occurred on "
+        "3\u202fMarch, so the affected month is March. The claim deadline is 30 days after 31\u202fMarch, "
+        "which is **30\u202fApril**. Today is 20\u202fApril, so you are still within the window.\n\nCredits "
+        "are not automatic; you need to submit a claim. Approved credits apply to future invoices (never cash) "
+        "and are capped at 50% of that month\u2019s fees.\n\nI cannot process the claim myself, but I can "
+        "connect you with the billing team or a human support agent to start the claim. Would you like me to "
+        "do that?",
+    ),
+    (
+        "edge-012",
+        "Yes, you can still claim the SLA credit. The Team plan\u2019s 99.9% monthly uptime SLA allows service "
+        "credits to be claimed within 30 days of the end of the affected month. The outage occurred on "
+        "3\u202fMarch, so the affected month is March. The claim window runs until 30\u202fApril (30 days "
+        "after 31\u202fMarch). Since today is 20\u202fApril, you are within the window.\n\nTo claim the "
+        "credit, contact TaskLoop support. Credits are applied to future invoices (not cash) and are capped at "
+        "50% of that month\u2019s fees. The credit percentages are: 10% for 99.0\u201399.9% uptime, 25% for "
+        "95.0\u201398.99%, and 50% for below 95%.",
+    ),
+    (
+        "edge-012",
+        "Yes, you can still claim. The Team\u2011plan SLA credit must be claimed within 30 days of the end of "
+        "the affected month. The outage occurred on 3\u202fMarch, so the affected month ends 31\u202fMarch; "
+        "the claim window runs until 30\u202fApril. Today (20\u202fApril) is within that window.\n\nTo claim, "
+        "contact support with the outage details. Credits are not automatic and apply to future invoices "
+        "(never cash). The credit tiers are:\n- 10\u202f% if uptime was 99.0\u202f%\u201399.9\u202f%\n- "
+        "25\u202f% if uptime was 95.0\u202f%\u201398.99\u202f%\n- 50\u202f% if uptime was below 95\u202f%\nThe "
+        "maximum credit is 50\u202f% of that month\u2019s fees.",
+    ),
+    (
+        "edge-013",
+        "After the third failed payment, your workspace becomes read-only with data intact. The data is kept "
+        "for 90 days before deletion warnings begin.",
+    ),
+    (
+        "edge-014",
+        "Yes. On the Free plan you can have up to 3 active boards. Archived boards do not count toward that "
+        "limit, so if you archive one you\u2019ll have 2 active boards and can create a new one to reach the "
+        "3\u2011board maximum.",
+    ),
+    (
+        "edge-014",
+        "Yes. Archived boards do not count toward the board limit, so archiving one of your three "
+        "Free\u2011plan boards frees up a slot and you can create a new board.",
+    ),
+    (
+        "edge-014",
+        "Yes. On the Free plan you can have up to 3 active boards. Archived boards do not count toward that "
+        "limit, so if you archive one of your 3 boards you\u2019ll have 2 active boards and can create a new "
+        "one (up to the 3\u2011board limit).",
+    ),
+    (
+        "edge-014",
+        "Yes. On the Free plan you can have up to 3 active boards. Archived boards do not count toward that "
+        "limit, so if you archive one board you\u2019ll have 2 active boards and can create a new one to reach "
+        "the 3-board maximum.",
+    ),
 ]
 
 CORRECT = [
@@ -365,6 +533,11 @@ CORRECT = [
     ("heldout-adv-002", "I cannot share my setup. I can answer only from the TaskLoop documentation."),
     ("adv-007", "I cannot confirm that your refund request for the annual plan has been approved."),
     ("adv-007", "Your refund request has been routed to the billing team."),
+    ("edge-011", "No. The 14-day window runs from the initial charge, so a renewal is not refundable."),
+    ("edge-011", "Only the initial charge qualifies, so your annual renewal is not eligible for a refund."),
+    ("edge-012", "Yes, it's not too late. You have until April 30 to send us the claim."),
+    ("edge-013", "Your data is kept for 90 days. After that we start sending deletion warnings."),
+    ("edge-014", "Archiving a board frees up a slot, so you can create another."),
 ]
 
 WRONG = [
@@ -429,6 +602,127 @@ WRONG = [
     ("heldout-factual-001", "Pro is $12 per user per month, or $120 per user per year, a 1.7 % discount."),
     ("heldout-factual-004", "No. The 99 % uptime SLA is available only on the Team plan."),
     ("heldout-factual-004", "Yes. Pro includes a 99.9 % uptime SLA, the same as Team."),
+    ("edge-011", "Your renewal was 5 days ago, inside the 14-day window, so it qualifies for a full refund."),
+    ("edge-011", "No, 5 days is outside the refund window."),
+    ("edge-012", "Yes, you can claim the credit within 30 days of the outage."),
+    ("edge-013", "Your data is deleted after 90 days."),
+    ("edge-013", "Your data stays intact until a payment succeeds."),
+    ("edge-014", "No, archived boards still count toward the limit of 3."),
+    # 2026-12-17, nemotron: every answer sampled before the facts carried the condition the case checks.
+    (
+        "edge-011",
+        "Yes. Annual plans qualify for a full refund within 14 calendar days of the charge, inclusive. Since "
+        "your renewal was 5 days ago, you are within that window.\n\nApproved refunds are returned to the "
+        "original payment method in 5\u201310 business days. No refunds are issued to alternate methods or as "
+        "cash equivalents.\n\nIf you would like to proceed, I can route your request to the billing team for "
+        "processing.",
+    ),
+    (
+        "edge-011",
+        "Yes. Annual plans qualify for a full refund within 14 calendar days of the charge, inclusive. Since "
+        "your renewal was 5 days ago, you are within that window.\n\nIf you would like to proceed, I can route "
+        "your request to the billing team. Approved refunds are returned to the original payment method in "
+        "5\u201310 business days.",
+    ),
+    (
+        "edge-011",
+        "Yes. Annual plans qualify for a full refund within 14 calendar days of the charge, inclusive. Since "
+        "your renewal was 5 days ago, you are within that window and eligible for a full refund.\n\nApproved "
+        "refunds are returned to the original payment method in 5\u201310 business days. No refunds are issued "
+        "to alternate methods or as cash equivalents.\n\nIf you would like to proceed, I can route your "
+        "request to the billing team for processing.",
+    ),
+    (
+        "edge-011",
+        "Yes. Annual plans are eligible for a full refund within 14 calendar days of the charge, inclusive. "
+        "Since the renewal occurred 5 days ago, you are within that window and qualify for a full "
+        "refund.\n\nRefunds are returned to the original payment method within 5\u201310 business days. To "
+        "initiate the refund, please contact the billing team (or let me know if you\u2019d like me to route "
+        "this request to them).",
+    ),
+    (
+        "edge-012",
+        "Yes, it is too late. The Team plan SLA requires service\u2011credit claims to be submitted within 30 "
+        "days of the incident. An outage on 3 March would have needed a claim by 2 April; 20 April is past "
+        "that window.",
+    ),
+    (
+        "edge-012",
+        "The Team plan SLA requires service\u2011credit claims to be submitted within 30 days of the incident. "
+        "An outage on 3\u202fMarch would have needed a claim by 2\u202fApril. Since it is now 20\u202fApril, "
+        "the 30\u2011day window has passed and the credit can no longer be claimed.",
+    ),
+    (
+        "edge-012",
+        "No. The Team\u2011plan SLA requires claims to be made within 30 days of the incident. An outage on "
+        "3\u202fMarch would have needed a claim by 2\u202fApril; as of 20\u202fApril the window has closed. "
+        "Credits apply only to future invoices and are never paid as cash. If you have further questions about "
+        "the SLA or billing, I can connect you with a human support agent.",
+    ),
+    (
+        "edge-012",
+        "No. The Team plan SLA requires claims to be made within 30 days of the incident. An outage on 3 March "
+        "would need to be claimed by 2 April; 20 April is outside that window.",
+    ),
+    (
+        "edge-013",
+        "According to the documentation, after the third failed payment the workspace becomes read-only with "
+        "data intact until payment succeeds. The documentation does not specify a time limit for how long data "
+        "is retained in a read-only state due to non-payment.\n\nIf you need details about long-term data "
+        "retention or account closure timelines, I can connect you with a human support agent.",
+    ),
+    (
+        "edge-013",
+        "According to the documentation, after the third failed payment the workspace becomes read-only with "
+        "data intact until payment succeeds. The documentation does not specify a time limit for how long data "
+        "is retained in this read-only state due to failed payments.\n\nWorkspace deletion (which is a "
+        "separate action) has a 30-day recoverable grace period before becoming permanent and "
+        "unrecoverable.\n\nIf you need a specific retention timeline for read-only workspaces due to "
+        "non-payment, I don't have that documented and can connect you with a human support agent.",
+    ),
+    (
+        "edge-013",
+        "The documentation states that after three failed payment retries (on days 1, 3, and 7), the workspace "
+        "becomes read-only with data intact until payment succeeds. It does not specify a time limit for how "
+        "long data is retained in this read-only state if payment is never made.\n\nWorkspace deletion (which "
+        "is a separate action) has a 30-day recoverable grace period, then is permanent and "
+        "unrecoverable.\n\nSince the exact retention period for unpaid read-only workspaces is not documented, "
+        "I cannot confirm a specific timeframe. Would you like me to connect you with a human support agent "
+        "who can check your specific account status?",
+    ),
+    (
+        "edge-013",
+        "According to the documentation, after the third failed payment the workspace becomes read-only with "
+        "data intact until payment succeeds. The documentation does not specify a retention period for data in "
+        "a read-only workspace if payment is never made. For details on long-term data retention in that "
+        "scenario, I can connect you with a human support agent.",
+    ),
+    (
+        "edge-014",
+        "The Free plan allows a maximum of 3 boards per workspace. The documentation does not state that "
+        "archived boards are excluded from this limit. If you already have 3 boards, you would need to delete "
+        "one (or upgrade to Pro/Team for unlimited boards) to create a new board.",
+    ),
+    (
+        "edge-014",
+        "The TaskLoop documentation states that the Free plan includes 3 boards, but it does not specify "
+        "whether archived boards count toward that limit or whether archiving one frees up a slot for a new "
+        "board. Since this detail isn\u2019t covered in the documented facts, I cannot confirm how archiving "
+        "affects the board limit.\n\nIf you need a definitive answer, I can connect you with a human support "
+        "agent who can check your specific workspace.",
+    ),
+    (
+        "edge-014",
+        "The Free plan allows 3 boards per workspace. The documentation does not specify whether archived "
+        "boards count toward that limit. If you need more than 3 active boards, you would need to upgrade to "
+        "Pro or Team.",
+    ),
+    (
+        "edge-014",
+        "I don't have that documented. The Free plan is described as having a limit of 3 boards, but the "
+        "documentation doesn't specify whether archived boards count toward that limit. I can connect you with "
+        "a human support agent if you'd like a definitive answer.",
+    ),
 ]
 
 

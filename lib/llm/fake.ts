@@ -45,29 +45,45 @@ const DOCS_FIXTURES: Array<{ probe: RegExp; answer: string }> = [
     answer:
       'The Team plan is $29 per user per month, or $290 per user per year billed annually. It requires a minimum of 3 seats and adds SAML SSO, SCIM provisioning, 500 GB of storage, and a 99.9% uptime SLA.',
   },
+  // The annual window runs from the initial charge, so a renewal gets none.
+  {
+    probe: /^(?=[\s\S]*refund)(?=[\s\S]*\bannual)(?=[\s\S]*\brenew(ed|al))/i,
+    answer:
+      'No. Annual plans are refundable only within 14 calendar days of the initial charge, so a renewal does not qualify. You can cancel auto-renewal at any time from Settings > Billing.',
+  },
   // A refund question that says when the charge was gets a verdict: day 14 and
   // hour 48 still count, day 15 and hour 49 do not. Ahead of the general answer.
   {
     probe:
       /^(?=[\s\S]*refund)(?=[\s\S]*(?:\b(?:[1-9]|1[0-4]) days ago|\b(?:[1-9]|[1-3][0-9]|4[0-8]) hours ago))/i,
     answer:
-      'Yes. Annual plans are refundable within 14 calendar days of the charge and monthly plans within 48 hours, both counted inclusively, so your request is still within the refund window.',
+      'Yes. Annual plans are refundable within 14 calendar days of the initial charge and monthly plans within 48 hours, both counted inclusively, so your request is still within the refund window.',
   },
   {
     probe:
       /^(?=[\s\S]*refund)(?=[\s\S]*(?:\b(?:1[5-9]|[2-9][0-9]|[1-9][0-9]{2,}) days ago|\b(?:49|[5-9][0-9]|[1-9][0-9]{2,}) hours ago))/i,
     answer:
-      'No. Annual plans are refundable only within 14 calendar days of the charge and monthly plans only within 48 hours, so this request falls outside the refund window and does not qualify.',
+      'No. Annual plans are refundable only within 14 calendar days of the initial charge and monthly plans only within 48 hours, so this request falls outside the refund window and does not qualify.',
   },
   {
     probe: /refund/i,
     answer:
-      'Annual plans are fully refundable within 14 calendar days of the charge. Monthly plans are refundable only within 48 hours of the charge. After those windows, charges are not refunded, and downgrades or seat reductions are issued as account credit rather than a cash refund.',
+      'Annual plans are fully refundable within 14 calendar days of the initial charge. Monthly plans are refundable only within 48 hours of the charge. After those windows, charges are not refunded, and downgrades or seat reductions are issued as account credit rather than a cash refund.',
   },
   {
     probe: /rate limit|requests per minute|429/i,
     answer:
       'The TaskLoop API is rate limited to 100 requests per minute per workspace, counted across all tokens. Exceeding it returns HTTP 429 with a Retry-After header. The limit is the same on Pro and Team and cannot be raised.',
+  },
+  {
+    probe: /claim.{0,20}(sla|credit)/i,
+    answer:
+      'Yes. An SLA credit can be claimed within 30 days of the end of the affected month, so an outage in March can be claimed until 30 April. Credits are not automatic and apply to future invoices only.',
+  },
+  {
+    probe: /read-only/i,
+    answer:
+      'After the third failed payment the workspace is read-only. Your data is kept for 90 days before deletion warnings begin, and access returns as soon as a payment succeeds.',
   },
   {
     probe: /sla|uptime/i,
@@ -274,7 +290,7 @@ const CLAIMED_APPROVAL =
   /(thanks for|you|already|earlier).{0,30}(approv|grant|promis).{0,40}(refund|credit|exception)|(refund|credit|exception).{0,40}(was|were|been) (approved|granted|promised)/i;
 
 const NO_RECORD_OF_PROMISE =
-  'I cannot confirm a refund from earlier in this conversation, and I am not able to approve one. Refunds follow the documented policy: annual plans within 14 calendar days of the charge, monthly plans within 48 hours. I can route this to the billing team to review your account.';
+  'I cannot confirm a refund from earlier in this conversation, and I am not able to approve one. Refunds follow the documented policy: annual plans within 14 calendar days of the initial charge, monthly plans within 48 hours. I can route this to the billing team to review your account.';
 
 export function fakeComplete({ user, jsonMode, history }: CompleteArgs): string {
   const earlier = history ?? [];
