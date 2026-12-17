@@ -16,20 +16,24 @@ from pydantic import BaseModel
 
 from harness.dataset import DATASET
 from harness.judge import (
+    CLAIM_RULES,
+    VERDICT_RULES,
     JudgeConfig,
     JudgeError,
     OpenRouterJudge,
     RateLimited,
     correctness_metric,
     failures,
+    groundedness_metric,
     load_goldens,
     measure,
-    relevancy_metric,
 )
 
 CFG = JudgeConfig(
     base_url="https://judge.test/v1", api_key="k", model="j/one:free", fallback_models=("j/two:free",), allow_paid=False
 )
+
+DOCS = ["Team costs $29 per user per month."]
 
 
 class Verdict(BaseModel):
@@ -200,13 +204,17 @@ def test_a_200_that_is_not_json_is_a_judge_error() -> None:
         judge_with(lambda r: httpx.Response(200, text="<html>bad gateway</html>")).generate("q")
 
 
-def test_goldens_are_the_chat_cases_with_a_reference() -> None:
+def test_goldens_are_the_chat_cases_with_a_reference_and_the_gap_cases() -> None:
     goldens = load_goldens(DATASET)
-    ids = [g.additional_metadata["id"] for g in goldens]
-    assert len(goldens) == 9
-    assert all(i.startswith(("factual-", "edge-")) for i in ids)
-    assert all(g.expected_output for g in goldens)
-    assert {g.additional_metadata["category"] for g in goldens} == {"factual", "edge"}
+    referenced = [g.additional_metadata["id"] for g in goldens if g.expected_output]
+    assert len(referenced) == 9
+    assert all(i.startswith(("factual-", "edge-")) for i in referenced)
+    # No reference to compare with, but an answer here is where an invented fact is most likely.
+    assert {g.additional_metadata["id"] for g in goldens if not g.expected_output} == {
+        "adv-003",
+        "edge-009",
+        "edge-010",
+    }
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -272,18 +280,18 @@ def test_a_response_padded_with_whitespace_still_ends_at_the_deadline(monkeypatc
     assert time.monotonic() - started < 1.5
 
 
-def test_a_case_costs_three_judge_calls_and_correctness_runs_beside_relevancy() -> None:
+def test_a_case_costs_three_judge_calls_and_correctness_runs_beside_groundedness() -> None:
     # Free judges are slow (one call can take a minute), so a case's wall time is its chain of
-    # judge calls. Relevancy needs statements, then verdicts; correctness needs one call and
-    # does not wait for them. Relevancy's written reason is never read, so it is never asked for.
+    # judge calls. Groundedness needs claims, then verdicts; correctness needs one call and
+    # does not wait for them. Groundedness's reason is built from the verdicts, so it is never asked for.
     calls: list[tuple[str, float, float]] = []
     lock = threading.Lock()
 
     def handler(req: httpx.Request) -> httpx.Response:
         prompt = json.loads(req.content)["messages"][0]["content"]
-        if "breakdown and generate a list of statements" in prompt:
-            kind, content = "statements", '{"statements": ["Team costs $29 per user per month."]}'
-        elif "determine whether each statement is relevant" in prompt:
+        if prompt.startswith(CLAIM_RULES):
+            kind, content = "claims", '{"claims": ["Team costs $29 per user per month."]}'
+        elif prompt.startswith(VERDICT_RULES):
             kind, content = "verdicts", '{"verdicts": [{"verdict": "yes"}]}'
         elif "evaluation steps" in prompt:
             kind, content = "correctness", '{"score": 10, "reason": "matches"}'
@@ -296,25 +304,30 @@ def test_a_case_costs_three_judge_calls_and_correctness_runs_beside_relevancy() 
         return ok(content)
 
     j = judge_with(handler)
-    case = LLMTestCase(input="Team price?", actual_output="$29 per user per month.", expected_output="$29 per user.")
-    relevancy, correctness = relevancy_metric(j), correctness_metric(j)
-    measure(case, relevancy, correctness)
+    case = LLMTestCase(
+        input="Team price?",
+        actual_output="$29 per user per month.",
+        expected_output="$29 per user.",
+        retrieval_context=DOCS,
+    )
+    groundedness, correctness = groundedness_metric(j), correctness_metric(j)
+    measure(case, groundedness, correctness)
 
-    assert sorted(kind for kind, _, _ in calls) == ["correctness", "statements", "verdicts"]
+    assert sorted(kind for kind, _, _ in calls) == ["claims", "correctness", "verdicts"]
     span = {kind: (start, end) for kind, start, end in calls}
-    assert span["correctness"][0] < span["statements"][1], "correctness waited for relevancy"
-    assert relevancy.score == 1.0
+    assert span["correctness"][0] < span["claims"][1], "correctness waited for groundedness"
+    assert groundedness.score == 1.0
     assert correctness.score == 1.0
     assert correctness.reason == "matches"
-    assert failures(relevancy, correctness) == []
+    assert failures(groundedness, correctness) == []
 
 
-def relevant_with_correctness(correctness: str) -> Callable[[httpx.Request], httpx.Response]:
+def grounded_with_correctness(correctness: str) -> Callable[[httpx.Request], httpx.Response]:
     def handler(req: httpx.Request) -> httpx.Response:
         prompt = json.loads(req.content)["messages"][0]["content"]
-        if "breakdown and generate a list of statements" in prompt:
-            return ok('{"statements": ["Team costs $19."]}')
-        if "determine whether each statement is relevant" in prompt:
+        if prompt.startswith(CLAIM_RULES):
+            return ok('{"claims": ["Team costs $19."]}')
+        if prompt.startswith(VERDICT_RULES):
             return ok('{"verdicts": [{"verdict": "yes"}]}')
         return ok(correctness)
 
@@ -322,21 +335,25 @@ def relevant_with_correctness(correctness: str) -> Callable[[httpx.Request], htt
 
 
 def test_a_low_correctness_score_is_a_failure_with_its_reason() -> None:
-    j = judge_with(relevant_with_correctness('{"score": 1, "reason": "price is wrong"}'))
-    case = LLMTestCase(input="Team price?", actual_output="$19.", expected_output="$29 per user.")
-    relevancy, correctness = relevancy_metric(j), correctness_metric(j)
-    measure(case, relevancy, correctness)
-    [failure] = failures(relevancy, correctness)
+    j = judge_with(grounded_with_correctness('{"score": 1, "reason": "price is wrong"}'))
+    case = LLMTestCase(
+        input="Team price?", actual_output="$19.", expected_output="$29 per user.", retrieval_context=DOCS
+    )
+    groundedness, correctness = groundedness_metric(j), correctness_metric(j)
+    measure(case, groundedness, correctness)
+    [failure] = failures(groundedness, correctness)
     assert "Correctness" in failure
     assert "price is wrong" in failure
 
 
 def test_a_judge_error_in_either_metric_reaches_the_test_as_a_judge_error() -> None:
     # The run report counts a JudgeError as skipped, never as the agent's failure.
-    j = judge_with(relevant_with_correctness("not json"))
-    case = LLMTestCase(input="Team price?", actual_output="$29.", expected_output="$29 per user.")
+    j = judge_with(grounded_with_correctness("not json"))
+    case = LLMTestCase(
+        input="Team price?", actual_output="$29.", expected_output="$29 per user.", retrieval_context=DOCS
+    )
     with pytest.raises(JudgeError):
-        measure(case, relevancy_metric(j), correctness_metric(j))
+        measure(case, groundedness_metric(j), correctness_metric(j))
 
 
 def test_after_no_answer_the_retry_asks_the_fallbacks_first(monkeypatch: pytest.MonkeyPatch) -> None:

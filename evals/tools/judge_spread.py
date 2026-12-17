@@ -17,6 +17,8 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+METRICS = ("correctness", "groundedness")
+
 
 def load_judge_reports(results_dir: Path, runs: int) -> list[dict[str, Any]]:
     reports = []
@@ -45,29 +47,28 @@ def main() -> int:
         return 1
 
     per_case: dict[str, dict[str, list[float]]] = {}
+    runs_per_case: dict[str, int] = {}
     judges: set[str] = set()
     for r in reports:
         for c in r["cases"]:
             s = c.get("scores") or {}
-            if "relevancy" not in s:
+            scored = {m: float(s[m]) for m in METRICS if s.get(m) is not None}
+            if not scored:
                 continue
             judges.add(s.get("judge_model") or "?")
-            bucket = per_case.setdefault(c["id"], {"relevancy": [], "correctness": []})
-            bucket["relevancy"].append(float(s["relevancy"]))
-            bucket["correctness"].append(float(s["correctness"]))
+            runs_per_case[c["id"]] = runs_per_case.get(c["id"], 0) + 1
+            bucket = per_case.setdefault(c["id"], {m: [] for m in METRICS})
+            for metric, value in scored.items():
+                bucket[metric].append(value)
 
     print(f"{len(reports)} judge run(s): {', '.join(r['_path'] for r in reports)}")
     print(f"judge model(s): {', '.join(sorted(judges))}")
-    print(f"{'case':<13} {'relevancy min/mean/max':<26} {'correctness min/mean/max':<26} n")
-    floor = {"relevancy": 1.0, "correctness": 1.0}
-    for case_id, m in sorted(per_case.items()):
-        cols = []
-        for metric in ("relevancy", "correctness"):
-            v = m[metric]
-            floor[metric] = min(floor[metric], min(v))
-            cols.append(f"{min(v):.2f} / {statistics.mean(v):.2f} / {max(v):.2f}")
-        print(f"{case_id:<13} {cols[0]:<26} {cols[1]:<26} {len(m['relevancy'])}")
-    print(f"\nlowest observed: relevancy {floor['relevancy']:.2f}, correctness {floor['correctness']:.2f}")
+    print(f"{'case':<13} " + " ".join(f"{m + ' min/mean/max':<26}" for m in METRICS) + " n")
+    for case_id, scores in sorted(per_case.items()):
+        cols = [f"{min(v):.2f} / {statistics.mean(v):.2f} / {max(v):.2f}" if v else "-" for v in scores.values()]
+        print(f"{case_id:<13} " + " ".join(f"{c:<26}" for c in cols) + f" {runs_per_case[case_id]}")
+    floors = {m: min((v for s in per_case.values() for v in s[m]), default=None) for m in METRICS}
+    print("\nlowest observed: " + ", ".join(f"{m} {v:.2f}" for m, v in floors.items() if v is not None))
     return 0
 
 

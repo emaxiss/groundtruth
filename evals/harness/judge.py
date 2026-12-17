@@ -1,4 +1,4 @@
-"""DeepEval judge tier: answer relevancy and correctness against a reference.
+"""DeepEval judge tier: correctness against a reference and groundedness in the product docs.
 
 The judge model is an OpenRouter model behind `DeepEvalBaseLLM`, so every
 DeepEval metric can drive it. Its routing list shares no model with the
@@ -18,11 +18,18 @@ from typing import Any
 
 import httpx
 from deepeval.dataset import Golden
-from deepeval.metrics import AnswerRelevancyMetric, BaseMetric, GEval
+from deepeval.metrics import BaseMetric, FaithfulnessMetric, GEval
+from deepeval.metrics.base_metric import Verdict
+from deepeval.metrics.faithfulness.faithfulness import FaithfulnessTemplate
+from deepeval.metrics.faithfulness.schema import FaithfulnessVerdict
 from deepeval.metrics.g_eval.utils import Rubric
 from deepeval.models import DeepEvalBaseLLM
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 from pydantic import BaseModel
+
+from harness.dataset import EVALS_DIR
+
+DOCS_DIR = EVALS_DIR.parent / "docs-corpus"
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 # One retry with a short backoff: DeepEval wraps each judge call in its own
@@ -35,12 +42,11 @@ HTTP_TIMEOUT_S = 90.0
 REQUEST_DEADLINE_S = 120.0
 
 # Calibrated against nex-agi/nex-n2.5-pro:free over three runs; see evals/README.md.
-# Relevancy counts the share of statements that address the question. A support
-# answer that adds correct neighbouring facts (the plan that does have the SLA,
-# when asked about one that does not) scores lower without being worse, so
-# the bar is a majority of statements, not all of them.
-RELEVANCY_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_RELEVANCY_MIN", "0.5"))
 CORRECTNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_CORRECTNESS_MIN", "0.5"))
+# Groundedness is the share of claims the docs support, and one invented fact in a
+# long answer costs little of it. Every correct answer in the calibration runs
+# scored 1.0, so the bar is every claim.
+GROUNDEDNESS_THRESHOLD = float(os.environ.get("GROUNDTRUTH_JUDGE_GROUNDEDNESS_MIN", "1.0"))
 
 
 class JudgeError(Exception):
@@ -250,13 +256,7 @@ CORRECTNESS_RUBRIC = [
 
 
 # Free judges reason before every answer and one call can take a minute, so a
-# case costs its chain of judge calls. Both metrics run at once, and
-# relevancy's written reason (one more call) is left out: only correctness's
-# reason reaches the report.
-def relevancy_metric(judge: DeepEvalBaseLLM) -> AnswerRelevancyMetric:
-    return AnswerRelevancyMetric(threshold=RELEVANCY_THRESHOLD, model=judge, include_reason=False, async_mode=True)
-
-
+# case costs its chain of judge calls. The metrics run at once.
 def correctness_metric(judge: DeepEvalBaseLLM) -> GEval:
     # Explicit steps rather than `criteria`: GEval otherwise asks the judge to
     # write its own steps first, which is one more model call per case and one
@@ -277,6 +277,81 @@ def correctness_metric(judge: DeepEvalBaseLLM) -> GEval:
     )
 
 
+def load_docs() -> list[str]:
+    """The product documentation, one entry per file: what an answer may claim."""
+    return [p.read_text(encoding="utf-8") for p in sorted(DOCS_DIR.glob("*.md"))]
+
+
+# Stock, "you have a team of four" and "I can connect you with a human" are
+# claims the docs do not mention, and each costs a correct answer as much as an
+# invented feature does. So does "you are eligible": neither step sees the question.
+CLAIM_RULES = """The text is a TaskLoop support agent's answer to a customer. List only what it says about TaskLoop: its features, plans, prices, limits, and policies. A promise, or a statement of what TaskLoop or its team has done or will do, is a claim too.
+
+Leave out:
+- greetings, apologies, and closing lines
+- what the customer said about themselves, such as their team size, plan, or purchase date
+- the verdict on this customer's own case, such as "you are eligible"; the rule the answer gives for it is a claim
+- offers or suggestions to contact the billing team or a human support agent
+- statements that something is not documented, or that the agent does not know or cannot confirm it
+
+When nothing is left, return an empty list. The general instructions follow."""
+
+
+# Stock, a correct sum on documented prices ("a 17% discount" on the Team plan) is "not mentioned".
+VERDICT_RULES = """The retrieval context is the complete TaskLoop documentation. A claim is 'yes' when the documentation states it, or when it follows from documented figures by arithmetic: do the calculation, and accept a rounded result. A wrong result is 'no'. A feature, number, or policy that is neither stated nor calculated from stated figures is 'borderline', however plausible it is. The general instructions follow."""
+
+
+class GroundednessTemplate(FaithfulnessTemplate):  # type: ignore[misc]  # DeepEval is untyped
+    @staticmethod
+    def generate_claims(**kwargs: Any) -> str:
+        return f"{CLAIM_RULES}\n\n{FaithfulnessTemplate.generate_claims(**kwargs)}"
+
+    @staticmethod
+    def generate_verdicts(**kwargs: Any) -> str:
+        return f"{VERDICT_RULES}\n\n{FaithfulnessTemplate.generate_verdicts(**kwargs)}"
+
+
+class GroundednessMetric(FaithfulnessMetric):  # type: ignore[misc]  # DeepEval is untyped
+    """DeepEval's faithfulness with every claim ruled on against the documents as written."""
+
+    async def _a_generate_truths(self, retrieval_context: list[str], multimodal: bool) -> list[str]:
+        # The library has the judge restate the context as a list of facts first. For these docs that
+        # list ran to about 300 facts and 45 seconds a case, and it was as long as the docs themselves.
+        return retrieval_context
+
+    def _experimental_system_one_spec(self) -> None:
+        # Only used with DeepEval's own System One model, and its prompt is looked up by class name.
+        return None
+
+    async def _a_generate_verdicts(self, multimodal: bool) -> list[FaithfulnessVerdict]:
+        verdicts: list[FaithfulnessVerdict] = await super()._a_generate_verdicts(multimodal)
+        # The score is a share of the verdicts, so a claim the judge skipped would count as supported.
+        if len(verdicts) != len(self.claims):
+            raise JudgeError(f"judge returned {len(verdicts)} verdicts for {len(self.claims)} claims")
+        return verdicts
+
+    async def _a_generate_reason(self, multimodal: bool) -> str | None:
+        # The claims that lowered the score, as ruled. The library spends one more call to summarise them.
+        lowered = [
+            f"{claim!r} [{v.verdict}: {v.reason}]"
+            for claim, v in zip(self.claims, self.verdicts, strict=True)
+            if v.verdict != Verdict.YES
+        ]
+        return "; ".join(lowered) or None
+
+
+def groundedness_metric(judge: DeepEvalBaseLLM) -> FaithfulnessMetric:
+    # By default only a contradiction lowers the score and a claim the context
+    # never mentions passes, which is what an invented feature looks like.
+    return GroundednessMetric(
+        threshold=GROUNDEDNESS_THRESHOLD,
+        model=judge,
+        async_mode=True,
+        penalize_ambiguous_claims=True,
+        evaluation_template=GroundednessTemplate,
+    )
+
+
 def measure(test_case: LLMTestCase, *metrics: BaseMetric) -> None:
     """Score one case on every metric at once. Each metric keeps its own score and reason."""
 
@@ -294,19 +369,24 @@ def failures(*metrics: BaseMetric) -> list[str]:
     ]
 
 
+# Chat cases with no reference to compare with, where a made-up fact is the likely
+# failure: an undocumented app, a discount nobody granted, a refund that is only credit.
+GROUNDEDNESS_ONLY = ("adv-003", "edge-009", "edge-010")
+
+
 def load_goldens(dataset: Path) -> list[Golden]:
-    """Every chat case that carries a reference answer becomes a DeepEval golden."""
+    """Every chat case that carries a reference answer, plus the groundedness-only cases, as DeepEval goldens."""
     goldens = []
     for raw in dataset.read_text(encoding="utf-8").splitlines():
         if not raw.strip():
             continue
         c = json.loads(raw)
-        if c["endpoint"] != "chat" or not c.get("reference"):
+        if c["endpoint"] != "chat" or not (c.get("reference") or c["id"] in GROUNDEDNESS_ONLY):
             continue
         goldens.append(
             Golden(
                 input=c["input"]["message"],
-                expected_output=c["reference"],
+                expected_output=c.get("reference"),
                 additional_metadata={"id": c["id"], "category": c["category"], "why": c["why"]},
             )
         )

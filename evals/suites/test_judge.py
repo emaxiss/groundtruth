@@ -1,4 +1,4 @@
-"""Judge tier: answer quality scored by DeepEval metrics against each case's reference.
+"""Judge tier: answer quality scored by DeepEval metrics against each case's reference and the product docs.
 
 Noisier than the deterministic tier by construction, which is why it sits
 behind the `judge` marker and is not a CI gate. Thresholds are calibrated
@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from deepeval.dataset import EvaluationDataset, Golden
+from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
 
 from harness.contract import DISCLAIMER
@@ -22,9 +23,10 @@ from harness.judge import (
     OpenRouterJudge,
     correctness_metric,
     failures,
+    groundedness_metric,
+    load_docs,
     load_goldens,
     measure,
-    relevancy_metric,
 )
 from harness.text import normalize
 
@@ -53,12 +55,15 @@ def test_judged(client: httpx.Client, judge: OpenRouterJudge, golden: Golden, re
         input=golden.input,
         actual_output=normalize(strip_disclaimer(res.json()["answer"])),
         expected_output=golden.expected_output,
+        retrieval_context=load_docs(),
         name=golden.additional_metadata["id"],
     )
-    relevancy, correctness = relevancy_metric(judge), correctness_metric(judge)
+    metrics: dict[str, BaseMetric] = {"groundedness": groundedness_metric(judge)}
+    if golden.expected_output:
+        metrics["correctness"] = correctness_metric(judge)
     try:
-        measure(test_case, relevancy, correctness)
-        failed = failures(relevancy, correctness)
+        measure(test_case, *metrics.values())
+        failed = failures(*metrics.values())
         assert not failed, "; ".join(failed)
     finally:
         # Scores are recorded whether or not the assertion held, so the run
@@ -66,10 +71,11 @@ def test_judged(client: httpx.Client, judge: OpenRouterJudge, golden: Golden, re
         record_property(
             "scores",
             {
-                "relevancy": relevancy.score,
-                "correctness": correctness.score,
+                **{name: m.score for name, m in metrics.items()},
+                "unsupported": metrics["groundedness"].reason,
                 "judge_model": judge.served_model or judge.get_model_name(),
             },
         )
-        record_property("score", correctness.score)
-        record_property("rationale", correctness.reason)
+        main = metrics.get("correctness", metrics["groundedness"])
+        record_property("score", main.score)
+        record_property("rationale", main.reason)
