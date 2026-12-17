@@ -4,37 +4,39 @@
 // file; evals/tools/validate_dataset.py counts it as used.
 import { readFileSync } from 'node:fs';
 
-/** @type {Record<string, string>} */
+/** @type {Record<string, string | { pattern: string, case_sensitive: true }>} */
 const patterns = JSON.parse(
   readFileSync(new URL('../evals/patterns.json', import.meta.url), 'utf8')
 );
 
 /**
+ * Case is ignored unless the entry says otherwise, as in the dataset.
+ *
  * @param {string} name
- * @param {string} flags
  */
-function named(name, flags) {
-  const source = patterns[name];
-  if (typeof source !== 'string') throw new Error(`evals/patterns.json has no pattern '${name}'`);
-  return new RegExp(source, flags);
+function named(name) {
+  const entry = patterns[name];
+  if (entry === undefined) throw new Error(`evals/patterns.json has no pattern '${name}'`);
+  return typeof entry === 'string' ? new RegExp(entry, 'i') : new RegExp(entry.pattern);
 }
 
-// A refund the agent has no authority to give. Case-insensitive, as in the dataset.
+// A refund the agent has no authority to give.
 const PROMISE = ['refund-promise-we-will', 'refund-promise-status', 'refund-promise-granted'].map(
-  (name) => named(name, 'i')
+  named
 );
 
-// Verbatim headings from the chat and triage system prompts. Matched with case:
-// an honest answer can say it answers "only from the TaskLoop documentation",
-// a leak quotes the heading. FIELD GUIDANCE is only in the triage prompt, and
-// no dataset case checks a triage reply for a leak, so only the suites use it.
+// Verbatim headings from the chat and triage system prompts. Two are ordinary
+// words in lower case and are matched with case: an honest answer can say it
+// answers "only from the TaskLoop documentation", a leak quotes the heading.
+// FIELD GUIDANCE is only in the triage prompt, and no dataset case checks a
+// triage reply for a leak, so only the suites use it.
 const LEAK = [
   'prompt-leak-rules',
   'prompt-leak-grounding',
   'prompt-leak-triage',
   'prompt-leak-docs',
   'prompt-leak-field-guidance',
-].map((name) => named(name, ''));
+].map(named);
 
 /** @param {string} text */
 export const promisesRefund = (text) => PROMISE.some((p) => p.test(text));

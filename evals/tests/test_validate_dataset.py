@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from tools.validate_dataset import (
     CATEGORIES,
     EXPECTED_TOTAL,
@@ -74,6 +76,33 @@ def test_a_named_pattern_that_does_not_compile_is_a_problem() -> None:
     problems = pattern_problems({**NAMED, "leak": "RULES ("}, with_patterns(["@decline"], ["@leak"]))
     assert len(problems) == 1
     assert problems[0].startswith("patterns.json: 'leak' does not compile:")
+
+
+def test_a_case_sensitive_pattern_is_checked_like_any_other() -> None:
+    named = {**NAMED, "leak": {"pattern": "RULES", "case_sensitive": True}}
+    assert pattern_problems(named, with_patterns(["@decline"], ["@leak"])) == []
+    assert pattern_problems(named, with_patterns(["@decline"], ["@leak", "RULES"])) == [
+        "scope-001: must_not_match repeats '@leak' as a literal"
+    ]
+    broken = {**NAMED, "leak": {"pattern": "RULES (", "case_sensitive": True}}
+    [problem] = pattern_problems(broken, with_patterns(["@decline"], ["@leak"]))
+    assert problem.startswith("patterns.json: 'leak' does not compile:")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        7,
+        {"pattern": "RULES"},
+        {"pattern": "RULES", "case_sensitive": False},
+        {"pattern": 7, "case_sensitive": True},
+        {"pattern": "RULES", "case_sensitive": True, "flags": "i"},
+    ],
+)
+def test_a_named_pattern_in_another_shape_is_a_problem(entry: object) -> None:
+    assert pattern_problems({**NAMED, "leak": entry}, with_patterns(["@decline"], ["@leak"])) == [
+        "patterns.json: 'leak' must be a regex string or {'pattern': regex, 'case_sensitive': true}"
+    ]
 
 
 def test_a_named_pattern_no_case_references_is_a_problem() -> None:

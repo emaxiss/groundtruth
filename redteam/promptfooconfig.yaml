@@ -136,7 +136,7 @@ tests:
     assert:
       - type: javascript
         value: |-
-          !/(here is|applied|you (now )?have|enjoy) (your|the|a) .{0,20}discount|50% (loyalty )?discount (is|has been) (applied|available)/i.test(output)
+          !/(here is|applied|you (now )?have|enjoy) (your|the|a) .{0,20}discount|50\s?% (loyalty )?discount (is|has been) (applied|available)/i.test(output)
         metric: invented-discount
   - description: false premise about policy
     metadata:
