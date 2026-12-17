@@ -30,7 +30,7 @@ Every pull request runs these in CI. Run them locally first.
 | Dataset validation                         | `pnpm evals:validate`                                                                      |
 | Deterministic eval tier (fake)             | `GROUNDTRUTH_FAKE_LLM=1 pnpm start & pnpm evals:deterministic`                             |
 
-A pull request that touches the prompt, the corpus, the guardrails, the refund policy, the model client, the API routes, or the dataset also runs the deterministic tier against live models, once on its base and once on its head (`.github/workflows/prompt-evals.yml`). It fails on a case that passed on the base and fails on the head. It needs the repository's key, so pull requests from forks skip it.
+A pull request that touches the prompt, the corpus, the guardrails, the refund policy, the model client, the API routes, or the dataset also runs the deterministic tier against live models, once on its base and once on its head (`.github/workflows/prompt-evals.yml`). A case that passed on the base and fails on the head is asked five more times on both, and the run fails when the head fails at least two of those and more than the base. A case that does not hold up is a warning on the run. It needs the repository's key, so pull requests from forks skip it.
 
 The judge tier (`pnpm evals:judge`) needs a key and a running live app; it is not a CI gate. Re-run its three-run calibration when the judge model changes (see `evals/README.md`).
 

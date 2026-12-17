@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from harness.dataset import CASES, HELDOUT_CASES, Case
+
 DEFAULT_APP_URL = "http://localhost:3000"
 
 # The app's /api/health payload, captured once per session by the client fixture.
@@ -18,6 +20,15 @@ HEALTH_KEY = pytest.StashKey[dict[str, Any]]()
 def repeats() -> int:
     """How many times each case runs. Above 1, the report lists cases that did not hold every time."""
     return max(1, int(os.environ.get("GROUNDTRUTH_EVAL_REPEATS", "1")))
+
+
+def selected(cases: list[Case]) -> list[Case]:
+    """The cases named in GROUNDTRUTH_EVAL_CASES, comma separated and matched by whole id; all of them when unset."""
+    names = {name.strip() for name in os.environ.get("GROUNDTRUTH_EVAL_CASES", "").split(",") if name.strip()}
+    unknown = names - {c.id for c in (*CASES, *HELDOUT_CASES)}
+    if unknown:
+        raise pytest.UsageError(f"GROUNDTRUTH_EVAL_CASES: no such case: {', '.join(sorted(unknown))}")
+    return [c for c in cases if not names or c.id in names]
 
 
 def app_url() -> str:

@@ -407,16 +407,8 @@ def gate_failure(report: dict[str, Any]) -> str | None:
     return None
 
 
-def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str | None:
-    """Why a change should fail against its base, or None when it passes.
-
-    Both reports come from the same dataset run against two builds of the app.
-    A case that passed on the base and failed on the head is a regression. A
-    case that failed on both is the base's problem, not the change's, and a
-    throttled or unavailable case on either side is the provider's. Either
-    side scoring under half its cases, or stopping early, measured too little
-    to compare.
-    """
+def measured_too_little(base: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    """Why two runs cannot be compared: either side scored under half its cases, or stopped early."""
     reasons = []
     for side, report in (("base", base), ("head", head)):
         totals = report["totals"]
@@ -429,6 +421,19 @@ def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str |
             )
         elif report.get("stopped_early"):
             reasons.append(f"{side}: stopped early: {report['stopped_early']}")
+    return reasons
+
+
+def regression_gate_failure(base: dict[str, Any], head: dict[str, Any]) -> str | None:
+    """Why a change should fail against its base on one run of each, or None when it passes.
+
+    Both reports come from the same dataset run against two builds of the app.
+    A case that passed on the base and failed on the head is a regression;
+    regression.py asks a few of those again before this verdict counts. A case
+    that failed on both is the base's problem, not the change's, and a
+    throttled or unavailable case on either side is the provider's.
+    """
+    reasons = measured_too_little(base, head)
     before = {c["id"]: c["outcome"] for c in base["cases"]}
     regressed = sorted(c["id"] for c in head["cases"] if c["outcome"] == "failed" and before.get(c["id"]) == "passed")
     if regressed:

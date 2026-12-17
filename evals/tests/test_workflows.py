@@ -14,11 +14,12 @@ from pathlib import Path
 import pytest
 
 from harness.dataset import HELDOUT_CASES
+from harness.regression import ATTEMPTS, MAX_CASES
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPTS: dict[str, str] = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
-TIER_SCRIPTS = sorted(name for name, cmd in SCRIPTS.items() if cmd.startswith("python3 -m pytest evals "))
+TIER_SCRIPTS = sorted(name for name, cmd in SCRIPTS.items() if cmd.startswith("python3 -m pytest evals"))
 
 
 HELDOUT_IDS = {c.id for c in HELDOUT_CASES}
@@ -30,7 +31,7 @@ def case_id(test_id: str) -> str | None:
     return m.group(1) if m else None
 
 
-def collected(script: str, results: Path) -> list[str]:
+def collected(script: str, results: Path, **env: str) -> list[str]:
     """The test ids a package.json script selects, by asking pytest to collect them."""
     args = shlex.split(SCRIPTS[script])[1:]
     out = subprocess.run(
@@ -39,14 +40,14 @@ def collected(script: str, results: Path) -> list[str]:
         capture_output=True,
         text=True,
         timeout=120,
-        env={**os.environ, "GROUNDTRUTH_RESULTS_DIR": str(results)},
+        env={**os.environ, "GROUNDTRUTH_RESULTS_DIR": str(results), **env},
     )
     assert out.returncode == 0, out.stdout + out.stderr
     return [line for line in out.stdout.splitlines() if "::" in line]
 
 
 def test_the_tier_scripts_are_found() -> None:
-    assert {"evals:deterministic", "evals:heldout", "evals:judge"} <= set(TIER_SCRIPTS)
+    assert {"evals:cases", "evals:deterministic", "evals:heldout", "evals:judge"} <= set(TIER_SCRIPTS)
 
 
 @pytest.mark.parametrize("script", [s for s in TIER_SCRIPTS if s != "evals:heldout"])
@@ -58,6 +59,13 @@ def test_no_other_tier_selects_a_heldout_case(script: str, tmp_path: Path) -> No
 
 def test_the_heldout_script_selects_exactly_the_heldout_cases(tmp_path: Path) -> None:
     assert sorted(case_id(i) for i in collected("evals:heldout", tmp_path)) == sorted(HELDOUT_IDS)
+
+
+def test_the_cases_script_runs_exactly_the_named_cases(tmp_path: Path) -> None:
+    ids = collected("evals:cases", tmp_path, GROUNDTRUTH_EVAL_CASES="multi-004,edge-001", GROUNDTRUTH_EVAL_REPEATS="5")
+    assert sorted(ids) == sorted(
+        f"suites/test_deterministic.py::test_case[{id}#{n}]" for id in ("edge-001", "multi-004") for n in range(1, 6)
+    )
 
 
 def steps(workflow: str) -> list[tuple[str, str]]:
@@ -137,6 +145,64 @@ def test_only_the_weekly_run_checks_the_judge_route() -> None:
         checked = re.findall(r"evals:models(.*)", "\n".join(runs(block) for _, block in steps(workflow)))
         want = {"live-evals.yml": [" agent", " judge"], "prompt-evals.yml": [" agent"]}
         assert checked == want.get(workflow, []), workflow
+
+
+ASK_AGAIN = {side: f"Ask the new failures again on the {side}" for side in ("base", "head")}
+
+
+@pytest.mark.parametrize("side", ["base", "head"])
+def test_a_new_failure_is_asked_again_on_both_builds(side: str) -> None:
+    first, again = (
+        step("prompt-evals.yml", f"Deterministic tier on the {side}"),
+        step("prompt-evals.yml", ASK_AGAIN[side]),
+    )
+    assert condition(again) == "steps.again.outputs.cases != ''"
+    assert "pnpm evals:cases" in runs(again)
+    assert "GROUNDTRUTH_EVAL_CASES: ${{ steps.again.outputs.cases }}" in again
+    assert "GROUNDTRUTH_EVAL_REPEATS: ${{ steps.again.outputs.attempts }}" in again
+    # The same app as the first run, and a folder of its own: the summary and
+    # the artifact read the first run's report from results/<side>.
+    [url] = re.findall(r"GROUNDTRUTH_APP_URL: (\S+)", first)
+    assert f"GROUNDTRUTH_APP_URL: {url}" in again
+    assert f"/results/{side}\n" in first and f"/results/{side}-again\n" in again
+
+
+def test_both_apps_stay_up_until_the_new_failures_are_asked_again() -> None:
+    assert "kill" not in "\n".join(runs(block) for _, block in steps("prompt-evals.yml"))
+
+
+def minutes(block: str, indent: int) -> int:
+    [value] = re.findall(rf"^ {{{indent}}}timeout-minutes: (\d+)$", block, re.MULTILINE)
+    return int(value)
+
+
+# A live case takes 10 to 30 s plus the 3.5 s delay.
+def test_the_time_limits_cover_asking_the_most_cases_again() -> None:
+    for name in ASK_AGAIN.values():
+        block = step("prompt-evals.yml", name)
+        [inner] = re.findall(r"timeout -s INT -k 30s (\d+)m", block)
+        assert int(inner) * 60 >= MAX_CASES * ATTEMPTS * 33.5
+        assert minutes(block, 8) > int(inner)
+    tiers = [block for _, block in steps("prompt-evals.yml") if re.search(r"^ {8}timeout-minutes:", block, re.M)]
+    assert len(tiers) == 4
+    job = (WORKFLOWS / "prompt-evals.yml").read_text(encoding="utf-8")
+    assert minutes(job, 4) >= sum(minutes(block, 8) for block in tiers) + 5, "no room left to install and build"
+
+
+# The weekly gate asks whether a case fails, not whether a change caused it.
+def test_only_the_pull_request_comparison_asks_a_failed_case_again() -> None:
+    for workflow in WORKFLOW_FILES:
+        asks = any("evals:cases" in runs(block) for _, block in steps(workflow))
+        assert asks is (workflow == "prompt-evals.yml"), workflow
+
+
+def test_only_the_steps_that_start_an_app_get_the_key() -> None:
+    holders = [name for name, block in steps("prompt-evals.yml") if "secrets.GROUNDTRUTH_API_KEY" in block]
+    assert holders == [
+        "Skip when no key is configured",
+        "Start the base app against the live provider",
+        "Start the head app against the live provider",
+    ]
 
 
 def test_a_missing_judge_route_skips_only_the_judge_tier_and_fails_the_run() -> None:
