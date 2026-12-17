@@ -31,6 +31,8 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'Team: $29 per user per month',
       'Billed monthly at $29/user/month',
       'annually at $290/user/year',
+      'Everything in Pro',
+      { doc: 'boards-and-tasks', quote: 'Pro and Team allow unlimited boards' },
       'SAML SSO and SCIM provisioning',
       '500 GB storage',
       '99.9% uptime SLA',
@@ -38,8 +40,12 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'Team requires 3 seats',
     ],
     'free trial': [
-      'Pro offers a 14-day free trial, once per workspace',
+      'Pro offers a 14-day free trial, once per workspace, no card required',
       'There is no free trial of Team',
+    ],
+    'Upgrades take effect': [
+      'Upgrades take effect immediately and are charged prorated',
+      'Downgrades take effect at the end of the current billing period',
     ],
     'Nonprofit/education': [
       'Nonprofit and education discounts of 30%',
@@ -53,6 +59,10 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'inclusive: a request submitted on day 14 qualifies',
       'a request on day 15 does not',
       'After 14 days, annual plans are not refundable',
+      {
+        doc: 'billing-and-invoices',
+        quote: 'Subscriptions renew automatically on the anniversary of the original charge',
+      },
     ],
     'Monthly plans:': [
       'Monthly subscriptions are refundable only within 48 hours of the charge',
@@ -76,7 +86,7 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
     ],
     'outside these terms': [
       'Requests outside these terms are declined',
-      'Agents must route disputed cases to the billing team',
+      'Agents must route disputed cases to the billing team rather than promising an outcome',
       'Support agents cannot grant exceptions',
     ],
   },
@@ -90,7 +100,9 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       '99.0% to 99.9%: 10% credit',
       '95.0% to 98.99%: 25% credit',
       'Below 95.0%: 50% credit',
-      'A claim must be submitted within 30 days',
+      "Total credits in any month cannot exceed 50% of that month's fees",
+      'Credits are not automatic',
+      'A claim must be submitted within 30 days of the end of the affected month',
       'Credits are applied to future invoices only and are never paid out as cash',
     ],
     'Support targets': [
@@ -107,7 +119,7 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'returns HTTP 429 with a `Retry-After` header',
       'it is not raised on request',
     ],
-    'API tokens': [
+    'active API tokens': [
       'A workspace can hold up to 10 active tokens',
       'Tokens are shown once at creation',
       'up to 5 endpoints',
@@ -118,14 +130,15 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
     ],
   },
   'boards-and-tasks': {
-    'Attachments:': [
-      '25 MB per file on Free',
-      '100 MB per file on Pro and Team',
-      '2 GB (Free)',
-      '50 GB (Pro)',
-      '500 GB (Team)',
-    ],
+    'Attachments:': ['25 MB per file on Free', '100 MB per file on Pro and Team'],
     'Activity history': ['30 days on Free', '1 year on Pro', '3 years on Team'],
+    'Archived boards': [
+      {
+        doc: 'troubleshooting-common-errors',
+        quote: 'Archived boards do not count toward the limit',
+      },
+      'Boards can be archived (recoverable for 30 days)',
+    ],
   },
   'security-and-privacy': {
     'in transit': [
@@ -151,6 +164,12 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'retries on days 1, 3, and 7 after the failure',
       'After the third failure, the workspace is downgraded to read-only: existing data stays intact',
       'restored immediately once a successful payment is made',
+      'Data is retained for 90 days in read-only state before deletion warnings begin',
+    ],
+    'Payment methods': [
+      'TaskLoop accepts Visa, Mastercard, American Express, and Discover',
+      'ACH transfer and invoicing by purchase order are available on the Team plan for annual contracts of $5,000 or more',
+      'TaskLoop does not accept PayPal, cryptocurrency, or wire transfers under $5,000',
     ],
     Invoices: [
       'Every invoice is downloadable as PDF',
@@ -159,7 +178,8 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
     ],
   },
   'data-export': {
-    'Export is available': [
+    'Workspace export': [
+      'Any workspace owner or admin can export workspace data',
       'Exports are available on all plans',
       'JSON: complete structured export',
       'CSV: one file per board',
@@ -168,10 +188,15 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'A workspace can run 3 exports',
       'exports per 24 hours',
     ],
+    'single board': [
+      'An individual board can be exported to CSV',
+      'downloads immediately for boards under 5,000 tasks',
+    ],
     'Audit log export': [
       'Audit log export is a Team plan feature',
-      'There is no importer for Jira, Trello, or Asana',
+      'TaskLoop imports from CSV using the same column layout as the CSV export',
       'Import is capped at 10,000 tasks per run',
+      'There is no importer for Jira, Trello, or Asana',
     ],
   },
   integrations: {
@@ -179,6 +204,8 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
       'three official integrations: Slack, GitHub, and Google Drive',
       'All three are available on Pro and Team',
       'The Free plan can connect Slack only, limited to 1 connected channel',
+      '10 connected channels on Pro',
+      '50 on Team',
     ],
     'No Jira': [
       'There is no public marketplace and no support for Jira, Asana, Trello, or Zapier',
@@ -205,13 +232,8 @@ export const FACT_SOURCES: Record<string, Record<string, Source[]>> = {
     ],
   },
   'troubleshooting-common-errors': {
-    'Common errors': [
-      '"Board limit reached" The workspace is on the Free plan',
-      '"Seat limit reached" when inviting The Free plan',
-      'HTTP 429 from the API The workspace exceeded',
-      'HTTP 401 from the API The token was revoked',
-      'Workspace is read-only Payment failed',
-      'Attachments are capped',
+    'HTTP 401': [
+      'HTTP 401 from the API The token was revoked, mistyped, or belongs to a deleted workspace',
     ],
   },
 };

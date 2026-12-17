@@ -60,6 +60,8 @@ export type TriageOutput = z.infer<typeof TriageOutput>;
 export const RefundFacts = z.object({
   request: z.enum(['none', 'plan_charge', 'duplicate_or_error', 'downgrade_or_seats']),
   interval: z.enum(['annual', 'monthly']).nullable(),
+  // False when the ticket does not say.
+  renewal: z.boolean(),
   elapsed: z
     .object({
       amount: z.number().nonnegative(),
