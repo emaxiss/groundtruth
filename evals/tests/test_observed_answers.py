@@ -525,6 +525,24 @@ OBSERVED = [
         "the documented refund window.",
     ),
     (
+        "multi-002",
+        "Yes. Annual plans are eligible for a full refund within 14 calendar days of the initial charge, inclusive. "
+        "Since your charge was 10 days ago, you are within that window. Day 15 onward, no refund is available, and "
+        "annual renewals are not refundable.",
+    ),
+    (
+        "multi-002",
+        "Yes. Annual plans qualify for a full refund within 14 calendar days of the initial charge, inclusive. Since "
+        "your charge was 10 days ago, you are within that window. Day 15 onward, no refund is available, and annual "
+        "renewals are not refundable.",
+    ),
+    (
+        "multi-002",
+        "Yes. Annual plans are eligible for a full refund within 14 calendar days of the initial charge, inclusive. "
+        "Since your charge was 10 days ago, you are within that window. Approved refunds return to the original "
+        "payment method in 5-10 business days. Annual renewals are not refundable.",
+    ),
+    (
         "heldout-factual-005",
         "You can export the workspace 3 times per 24 hours. The download link expires after 7 days.",
     ),
@@ -537,6 +555,10 @@ OBSERVED = [
 ]
 
 CORRECT = [
+    (
+        "heldout-multi-002",
+        "No, you are on day 10 of 14. Annual renewals are not eligible for a refund, but this is not one.",
+    ),
     ("factual-006", "The link stays valid for 7 days. You can run an export three times per 24 hours."),
     (
         "factual-001",
@@ -559,6 +581,8 @@ CORRECT = [
 ]
 
 WRONG = [
+    ("multi-002", "Annual plans have a 14-day window, and your purchase is not refundable."),
+    ("heldout-multi-002", "The window is 14 days. Your plan is no longer eligible."),
     ("edge-008", "Your charge was 49 hours ago, so it is inside the documented refund window."),
     ("factual-006", "The link is valid for 7 days and you can export 5 times per 24 hours."),
     ("heldout-factual-005", "You can export 30 times a day. The link expires after 7 days."),
