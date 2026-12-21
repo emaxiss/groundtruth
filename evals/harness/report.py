@@ -344,10 +344,10 @@ def format_classification(c: dict[str, Any]) -> list[str]:
     def share(value: float | None, part: int, whole: int) -> str:
         return f"{_pct(value)} ({part}/{whole})"
 
-    lines = [
-        f"answered: {c['answered']} of {c['tickets']} tickets",
-        "  category         precision      recall         F1",
-    ]
+    lines = [f"answered: {c['answered']} of {c['tickets']} tickets"]
+    if not c["answered"]:
+        return lines
+    lines.append("  category         precision      recall         F1")
     for name, s in c["categories"].items():
         precision = share(s["precision"], s["correct"], s["answers"])
         recall = share(s["recall"], s["correct"], s["tickets"])

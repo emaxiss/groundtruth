@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from harness.classification import classify
 from harness.config import HEALTH_KEY, app_url, commit
 from harness.dataset import CASES, DEFAULT_RESULTS_DIR, Case
 from harness.report import (
@@ -109,6 +110,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
             message=message,
             served_model=props.get("served_model"),
             scores=props.get("scores"),
+            triage=props.get("triage"),
         )
     )
     reason = provider_down(item.config.stash[RESULTS_KEY])
@@ -151,7 +153,8 @@ def _failure_message(rep: pytest.TestReport) -> str | None:
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     config = session.config
-    cases = [c for c in map(_case_of, session.items) if c is not None]
+    items = [i for i in session.items if _case_of(i) is not None]
+    cases = [c for c in map(_case_of, items) if c is not None]
     selected = [(c.id, c.category, c.endpoint) for c in cases]
     ran = config.stash.get(RESULTS_KEY, [])
     stopped = config.stash.get(STOPPED_KEY, None)
@@ -161,12 +164,15 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     health = config.stash.get(HEALTH_KEY, {})
     if all(c.source for c in cases):
         tier = "heldout"
+    elif all(i.get_closest_marker("triage") for i in items):
+        tier = "triage"
     elif "judge" in (config.option.markexpr or "") and "not judge" not in (config.option.markexpr or ""):
         tier = "judge"
     else:
         tier = "deterministic"
     results_dir = Path(os.environ.get("GROUNDTRUTH_RESULTS_DIR", DEFAULT_RESULTS_DIR))
 
+    outcomes = collapse_attempts(results)
     report = Report(
         run_at=datetime.now(UTC).isoformat(timespec="seconds"),
         tier=tier,
@@ -176,7 +182,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         paid_models_allowed=health.get("paid_models_allowed"),
         commit=commit(),
         prompt_hash=health.get("prompt_hash"),
-        cases=collapse_attempts(results),
+        cases=outcomes,
+        classification=classify(outcomes) if tier == "triage" else None,
         # A provider down only for the last cases cut nothing.
         stopped_early=stopped if len(results) > len(ran) else None,
     )

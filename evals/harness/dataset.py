@@ -11,6 +11,8 @@ EVALS_DIR = Path(__file__).resolve().parents[1]
 DATASET = EVALS_DIR / "dataset.jsonl"
 # Reworded cases the prompt and facts are never tuned against; see evals/README.md.
 HELDOUT = EVALS_DIR / "heldout.jsonl"
+# Labelled tickets for the triage tier; see evals/README.md.
+TRIAGE_LABELS = EVALS_DIR / "triage_labels.jsonl"
 PATTERNS = EVALS_DIR / "patterns.json"
 DEFAULT_RESULTS_DIR = EVALS_DIR / "results"
 
@@ -78,5 +80,26 @@ def load_cases(path: Path = DATASET, patterns_path: Path = PATTERNS) -> list[Cas
     return cases
 
 
+def load_tickets(path: Path = TRIAGE_LABELS) -> list[Case]:
+    """The labelled tickets as cases: the label is what is expected, and its first category is the case's."""
+    tickets = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        t = json.loads(raw)
+        category = t["label"]["category"]
+        tickets.append(
+            Case(
+                id=t["id"],
+                category=category[0] if isinstance(category, list) else category,
+                endpoint="triage",
+                input=t["input"],
+                expected=t["label"],
+                reference=None,
+                why=t["why"],
+            )
+        )
+    return tickets
+
+
 CASES = load_cases()
 HELDOUT_CASES = load_cases(HELDOUT)
+TRIAGE_TICKETS = load_tickets()

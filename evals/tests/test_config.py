@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from harness import config
-from harness.dataset import CASES, HELDOUT_CASES, Case
+from harness.dataset import CASES, HELDOUT_CASES, TRIAGE_TICKETS, Case
 
 
 @pytest.fixture
@@ -58,6 +58,8 @@ def test_named_cases_match_the_whole_id(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("GROUNDTRUTH_EVAL_CASES", "edge-002, multi-004")
     assert sorted(ids(config.selected(CASES))) == ["edge-002", "multi-004"]
     assert config.selected(HELDOUT_CASES) == []
+    monkeypatch.setenv("GROUNDTRUTH_EVAL_CASES", "ticket-007")
+    assert ids(config.selected(TRIAGE_TICKETS)) == ["ticket-007"]
 
 
 @pytest.mark.parametrize("name", ["edge-00", "edge-0021", "EDGE-002", "edge"])

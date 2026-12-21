@@ -2,92 +2,25 @@
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
-import threading
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-class StubApp(ThreadingHTTPServer):
-    """Answers the calls in `scored` (counted from 1) and reports a daily cap, which is never retried, on the rest."""
-
-    def __init__(self) -> None:
-        super().__init__(("127.0.0.1", 0), Handler)
-        self.scored: set[int] = set()
-        self.calls = 0
-
-
-class Handler(BaseHTTPRequestHandler):
-    server: StubApp
-
-    def do_GET(self) -> None:
-        self.reply(200, {"model": "stub:free", "all_models_free": True, "fake_llm": False})
-
-    def do_POST(self) -> None:
-        self.rfile.read(int(self.headers["content-length"]))
-        self.server.calls += 1
-        if self.server.calls in self.server.scored:
-            self.reply(200, {"answer": "wrong, but an answer"})
-        else:
-            self.reply(429, {"message": "daily limit reached"})
-
-    def reply(self, status: int, body: dict[str, Any]) -> None:
-        self.send_response(status)
-        self.end_headers()
-        self.wfile.write(json.dumps(body).encode())
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
+from stub_app import StubApp, run_tier, running
 
 
 @pytest.fixture
 def app() -> Iterator[StubApp]:
-    server = StubApp()
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield server
-    server.shutdown()
-    server.server_close()
-
-
-def run_tier(app: StubApp, suite: str, marker: str, results: Path, repeats: int = 1) -> tuple[int, str, dict[str, Any]]:
-    out = subprocess.run(
-        [sys.executable, "-m", "pytest", f"evals/suites/{suite}", "-m", marker, "-p", "no:cacheprovider"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env={
-            **os.environ,
-            "GROUNDTRUTH_APP_URL": f"http://127.0.0.1:{app.server_port}",
-            "GROUNDTRUTH_RESULTS_DIR": str(results),
-            "GROUNDTRUTH_EVAL_DELAY_MS": "0",
-            "GROUNDTRUTH_EVAL_REPEATS": str(repeats),
-            # The judge is configured but never reached: the app refuses first.
-            "GROUNDTRUTH_BASE_URL": "http://127.0.0.1:9",
-            "GROUNDTRUTH_JUDGE_MODEL": "judge:free",
-            "GROUNDTRUTH_JUDGE_FALLBACK_MODELS": "",
-            "GROUNDTRUTH_API_KEY": "unused",
-            "DEEPEVAL_DISABLE_DOTENV": "1",
-        },
-    )
-    [path] = results.glob("*.json")
-    return out.returncode, out.stdout, json.loads(path.read_text(encoding="utf-8"))
+    with running() as server:
+        yield server
 
 
 @pytest.mark.parametrize(
     ("suite", "marker", "tier"),
     [
-        ("test_deterministic.py", "not judge and not heldout", "deterministic"),
+        ("test_deterministic.py", "not judge and not heldout and not triage", "deterministic"),
         ("test_heldout.py", "heldout", "heldout"),
+        ("test_triage.py", "triage", "triage"),
         ("test_judge.py", "judge and not agreement", "judge"),
     ],
 )
@@ -108,14 +41,16 @@ def test_every_tier_stops_after_three_unanswered_cases(
 
 def test_a_scored_case_keeps_the_tier_going(app: StubApp, tmp_path: Path) -> None:
     app.scored = {3}
-    _, _, report = run_tier(app, "test_deterministic.py", "not judge and not heldout", tmp_path)
+    _, _, report = run_tier(app, "test_deterministic.py", "not judge and not heldout and not triage", tmp_path)
     assert app.calls == 6
     assert report["totals"]["scored"] == 1
 
 
 # Repeats run back to back, so the fourth run is the first of another case.
 def test_repeats_count_as_runs_but_one_case_is_not_enough(app: StubApp, tmp_path: Path) -> None:
-    _, _, report = run_tier(app, "test_deterministic.py", "not judge and not heldout", tmp_path, repeats=3)
+    _, _, report = run_tier(
+        app, "test_deterministic.py", "not judge and not heldout and not triage", tmp_path, repeats=3
+    )
     assert app.calls == 4
     assert report["totals"]["rate_limited"] == 2
 

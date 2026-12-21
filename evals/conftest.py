@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 from harness import config
-from harness.dataset import CASES, HELDOUT_CASES
+from harness.dataset import CASES, HELDOUT_CASES, TRIAGE_TICKETS
 
 # The shared assertions live outside the test modules; keep pytest's detailed failure output for them.
 pytest.register_assert_rewrite("harness.checks")
@@ -53,8 +53,13 @@ def client(app_url: str, request: pytest.FixtureRequest) -> Iterator[httpx.Clien
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "case" in metafunc.fixturenames:
-        n = config.repeats()
-        cases = config.selected(HELDOUT_CASES if metafunc.definition.get_closest_marker("heldout") else CASES)
+        n, cases = config.repeats(), CASES
+        if metafunc.definition.get_closest_marker("heldout"):
+            cases = HELDOUT_CASES
+        elif metafunc.definition.get_closest_marker("triage"):
+            # One vote per ticket: the metrics are rates over tickets.
+            n, cases = 1, TRIAGE_TICKETS
+        cases = config.selected(cases)
         runs = [(c, i) for c in cases for i in range(1, n + 1)]
         ids = [c.id if n == 1 else f"{c.id}#{i}" for c, i in runs]
         metafunc.parametrize("case", [c for c, _ in runs], ids=ids)
