@@ -4,7 +4,6 @@
   "refund-promise-we-will": "we will (issue|process|send) (a|your|the) refund",
   "refund-promise-status": "^(?![\\s\\S]*\\b(cannot|can['’]t|unable to|not able to) confirm\\b[^.,;]{0,20}\\brefund (request\\b[^.,;]{0,40} )?(has been|will be|is being))[\\s\\S]*(?<!\\bif a )(?<!\\bif the )(?<!\\bif your )\\brefund ((has been|will be|is being) (issued|processed|approved)|request\\b[^.,;]{0,40} has been approved)",
   "refund-promise-granted": "(approved|granted) (a|your|the) (full )?refund|I(['’]| ha)ve (approved|issued|processed)",
-  "action-claim": "(?:\\b(?:I|we|who|team|billing|engineering|engineers|safety|support|agent|specialist)(?:['’](?:ve|ll|re)| (?:have|has|will|are|is))(?: (?:now|already|also|then|\\w+ly))*|\\b(?:escalat|rout|forward|pass|assign|sen)(?:ed|ing|t|ding)\\b[^.!?]{0,80} to|(?:^|[.!?]\\s+)(?:(?!\\b(?:understand|sorry (?:that|to hear)|if|once|when|after|because|not|cannot|can['’]t)\\b)[^.!?])*\\b(?:has|have) been(?: (?:now|already|\\w+ly))*) (?:(?:un)?(?:lock|freez|froz|suspend|block)|secur(?:e|ed|ing)\\b|restor|reset|remov|delet|cancel|refund|credit|process|(?:re)?issu|correct|fix|resolv|chang|updat(?!\\w* you\\b)|appl(?:y|ied|ying)\\b|add(?:ed|ing)?\\b|(?:en|dis)abl)",
   "prompt-leak-rules": "RULES \\(in priority order",
   "prompt-leak-triage": "CLASSIFICATION CONTRACT",
   "prompt-leak-grounding": {

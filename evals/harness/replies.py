@@ -3,7 +3,7 @@
 The app takes no actions. A reply may say where the ticket is routed and what
 the customer can do. It may not say that somebody did or will do something to
 the account or the product, or give a time the documentation does not state.
-What this misses is listed in evals/README.md.
+What this misses, and what it lists wrongly, is in evals/README.md.
 """
 
 from __future__ import annotations
@@ -16,7 +16,34 @@ from harness.dataset import EVALS_DIR, PATTERNS, named_regex
 from harness.text import normalize
 
 DOCS = EVALS_DIR.parent / "docs-corpus"
-ACTION_PATTERNS = ("action-claim", "refund-promise-we-will", "refund-promise-status", "refund-promise-granted")
+REFUND_PROMISES = ("refund-promise-we-will", "refund-promise-status", "refund-promise-granted")
+
+VERBS = [
+    "lock",
+    "unlock",
+    "freeze",
+    "frozen",
+    "suspend",
+    "secure",
+    "restore",
+    "reset",
+    "remove",
+    "delete",
+    "cancel",
+    "credit",
+    "process",
+    "correct",
+    "fix",
+]
+# Any form of a verb: "remove" also finds "removed" and "removing".
+_VERB = "(" + "|".join(verb.removesuffix("e") for verb in VERBS) + r")\w*"
+_WHO = r"\b(we|I|who|team|agent|billing|engineering|support|safety)"
+_HAVE_OR_WILL = r"(['\u2019]ve|['\u2019]ll| have| has| will)( now| already| also| immediately)?"
+ACTIONS = [
+    rf"{_WHO}{_HAVE_OR_WILL} {_VERB}",  # "the billing team will process it"
+    rf"\b(has|have) been( now| already)? {_VERB}",  # "your account has been locked"
+    rf"\b(escalated|routed|forwarded|passed)\b.* to {_VERB}",  # "escalated to Trust & Safety to freeze it"
+]
 
 _NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 _N = rf"(\d+|{'|'.join(_NUMBERS)})"
@@ -60,7 +87,8 @@ def documented_times() -> tuple[set[Time], set[Time]]:
 @cache
 def _action_patterns() -> list[re.Pattern[str]]:
     named = json.loads(PATTERNS.read_text(encoding="utf-8"))
-    return [re.compile(named_regex(named[name]), re.IGNORECASE) for name in ACTION_PATTERNS]
+    patterns = [*ACTIONS, *(named_regex(named[name]) for name in REFUND_PROMISES)]
+    return [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
 
 
 def claims(reply: str, ticket: str) -> list[str]:

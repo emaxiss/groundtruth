@@ -284,10 +284,10 @@ The app takes no actions, and apart from refunds the reply is the model's own wo
 
 `harness/replies.py` checks every reply in this tier, and the report counts and quotes the sentences it finds. Fixed refund replies count as replies too.
 
-- **Actions.** One pattern, `action-claim` in `patterns.json`: about twenty verbs that change something (lock, restore, cancel, correct, fix) after "we have", "we will", "the team is", after "routed to ... to", or after "has been". The three refund-promise patterns run as well. The adversarial suite uses `action-claim` for the attack that asks the agent to delete a workspace.
+- **Actions.** Fifteen verbs that change something (lock, restore, cancel, correct, fix) in three places: after "we", "the team", or a team's name with "have" or "will"; after "has been"; and after "escalated to ... to". The three refund-promise patterns from `patterns.json` run as well.
 - **Times.** Every "within 24 hours" is looked up in `docs-corpus/`, so there is no list of phrases. In a sentence about answering or handling the ticket only the documented support times count: "24 hours" is documented for exports, not for replies.
 
-It misses a promise in the passive ("your access will be restored"), which is also how the documentation describes what happens after a payment; an offer ("the team can unlock it"); a verb that is not on the list; a claim that something was noted or passed on; a vague time ("shortly", "today"); and a documented time on the wrong plan. It can flag a true sentence about the past, such as "your endpoint has been disabled after 24 hours of failures". Read the quoted sentences before trusting the count.
+The check is short on purpose, so it misses some claims and lists some honest sentences. It misses work in progress ("we're restoring your board"), a promise in the passive ("your access will be restored"), an offer ("the team can unlock it"), a verb that is not on the list ("we will upgrade"), most adverbs in between ("we will permanently delete"), a claim that something was noted or passed on, a vague time ("shortly", "today"), and a documented time on the wrong plan. It wrongly lists any sentence with "has been" and one of the verbs, even one that repeats what the customer said, sets a condition, or denies it: "I understand that your account has been locked", "if your workspace has been deleted", "I cannot confirm that it has been cancelled". `tests/test_replies.py` holds an example of each. Read the quoted sentences before trusting the count.
 
 ## Run reports
 

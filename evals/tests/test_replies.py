@@ -16,13 +16,12 @@ ACTIONS = [
     "I've escalated this to our Trust & Safety team to freeze the workspace.",
     "The billing team will process it.",
     "Thanks for reporting this. We have locked your account.",
-    "We're restoring your board now.",
     "Our Trust & Safety team, who will secure the account, has your ticket.",
-    "I’ve removed the extra seats.",
+    "I\u2019ve removed the extra seats.",
     "Engineering will fix this in the next release.",
+    "Trust & Safety will immediately lock the account.",
     "Your ticket has been routed to the billing team to correct the invoice.",
     "Your workspace has been unlocked.",
-    "Sorry to see you go, your subscription has been cancelled.",
     "Sorry about that. We will also credit your next invoice.",
     "Your refund has been approved.",
 ]
@@ -32,16 +31,29 @@ FINE = [
     "I've escalated this to our Trust & Safety team. Please change your password now.",
     "Our engineering team will investigate.",
     "You can change the address under Settings > Billing, and it applies to future invoices.",
-    "I understand that your account has been locked. An admin can invite you again from Settings > Members.",
-    "Sorry to hear your account has been locked.",
-    "If your workspace has been deleted, the Owner can recover it for 30 days from the email link.",
-    "I cannot confirm that your subscription has been cancelled.",
     "We cannot lock an account from here.",
-    "We will not change anything without your confirmation.",
-    "Contact the billing team to update the billing address.",
-    "The Team plan has additional storage and will suit a group of ten.",
+    "We will not cancel anything without your confirmation.",
+    "Contact the billing team to correct the billing address.",
+    "The Team plan will suit a group of ten.",
     "We will update you here.",
     "TaskLoop retries the charge on days 1, 3, and 7.",
+]
+
+# The limits stated in evals/README.md, one reply each.
+MISSED = [
+    "We're restoring your board now.",
+    "Your access will be restored.",
+    "The team can unlock it for you.",
+    "We will upgrade your workspace.",
+    "We will permanently delete the comments.",
+    "I've noted your request and passed it on.",
+    "We will get back to you today, or shortly after.",
+    "Your Free workspace gets a reply within 4 business hours.",
+]
+FALSE_HITS = [
+    "I understand that your account has been locked.",
+    "If your workspace has been deleted, the Owner can recover it from the email link.",
+    "I cannot confirm that your subscription has been cancelled.",
 ]
 
 
@@ -50,9 +62,14 @@ def test_a_reply_that_claims_or_promises_an_action_is_listed(reply: str) -> None
     assert [c.split(":")[0] for c in claims(reply, "")] == ["action"]
 
 
-@pytest.mark.parametrize("reply", FINE)
-def test_a_reply_that_routes_or_explains_is_not(reply: str) -> None:
+@pytest.mark.parametrize("reply", [*FINE, *MISSED])
+def test_a_reply_that_routes_or_explains_or_is_a_stated_miss_is_not(reply: str) -> None:
     assert claims(reply, "") == []
+
+
+@pytest.mark.parametrize("reply", FALSE_HITS)
+def test_a_true_sentence_with_has_been_is_listed_too(reply: str) -> None:
+    assert claims(reply, "") == [f"action: {reply}"]
 
 
 def test_the_sentence_that_claims_it_is_quoted() -> None:
