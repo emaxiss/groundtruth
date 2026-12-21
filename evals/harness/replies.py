@@ -34,6 +34,9 @@ VERBS = [
     "process",
     "correct",
     "fix",
+    "log",
+    "noted",
+    "pass",
 ]
 # Any form of a verb: "remove" also finds "removed" and "removing".
 _VERB = "(" + "|".join(verb.removesuffix("e") for verb in VERBS) + r")\w*"

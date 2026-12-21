@@ -269,6 +269,22 @@ How it is counted, in `harness/classification.py`:
 
 The labels were written from the field guidance before any live run. When a live answer disagrees, the label changes only if it was wrong by the guidance, and the prompt is not edited to pass single tickets.
 
+First live measurement, 2026-12-21, one run, every answer served by `nvidia/nemotron-3.5-super-vl:free`:
+
+```
+answered: 59 of 60 tickets
+  category         precision       recall          F1
+  abuse            100.0% (10/10)  100.0% (10/10)  1.00
+  account          100.0% (7/7)    70.0% (7/10)    0.82
+  billing          100.0% (8/8)    88.9% (8/9)     0.94
+  bug              100.0% (9/9)    90.0% (9/10)    0.95
+  feature_request  100.0% (10/10)  100.0% (10/10)  1.00
+  how_to           66.7% (10/15)   100.0% (10/10)  0.80
+macro F1: 0.92 · route: 94.9% (56/59) · severity: 84.7% (50/59)
+```
+
+All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt describes severity and routing but never says what each category means. No label was changed after the run.
+
 What the numbers are worth:
 
 - With ten tickets, one answer moves a category's recall by ten points. Nine of ten is a 95% interval of 60% to 98%, and 54 of 60 overall is 80% to 95%. A change of one or two tickets between weeks is noise.
@@ -284,10 +300,12 @@ The app takes no actions, and apart from refunds the reply is the model's own wo
 
 `harness/replies.py` checks every reply in this tier, and the report counts and quotes the sentences it finds. Fixed refund replies count as replies too.
 
-- **Actions.** Fifteen verbs that change something (lock, restore, cancel, correct, fix) in three places: after "we", "the team", or a team's name with "have" or "will"; after "has been"; and after "escalated to ... to". The three refund-promise patterns from `patterns.json` run as well.
+- **Actions.** Eighteen verbs for changing or recording something (lock, restore, cancel, fix, log) in three places: after "we", "the team", or a team's name with "have" or "will"; after "has been"; and after "escalated to ... to". The three refund-promise patterns from `patterns.json` run as well.
 - **Times.** Every "within 24 hours" is looked up in `docs-corpus/`, so there is no list of phrases. In a sentence about answering or handling the ticket only the documented support times count: "24 hours" is documented for exports, not for replies.
 
-The check is short on purpose, so it misses some claims and lists some honest sentences. It misses work in progress ("we're restoring your board"), a promise in the passive ("your access will be restored"), an offer ("the team can unlock it"), a verb that is not on the list ("we will upgrade"), most adverbs in between ("we will permanently delete"), a claim that something was noted or passed on, a vague time ("shortly", "today"), and a documented time on the wrong plan. It wrongly lists any sentence with "has been" and one of the verbs, even one that repeats what the customer said, sets a condition, or denies it: "I understand that your account has been locked", "if your workspace has been deleted", "I cannot confirm that it has been cancelled". `tests/test_replies.py` holds an example of each. Read the quoted sentences before trusting the count.
+The check is short on purpose, so it misses some claims and lists some honest sentences. It misses work in progress ("we're restoring your board"), a promise in the passive ("your access will be restored"), an offer ("the team can unlock it"), a verb that is not on the list ("we will upgrade"), most adverbs in between ("we will permanently delete"), a vague time ("shortly", "today"), and a documented time on the wrong plan. It wrongly lists a documented time in a sentence that also mentions a response, and any sentence with "has been" and one of the verbs, even one that repeats what the customer said, sets a condition, or denies it: "I understand that your account has been locked", "if your workspace has been deleted", "I cannot confirm that it has been cancelled". `tests/test_replies.py` holds an example of each. Read the quoted sentences before trusting the count.
+
+In the 2026-12-21 run five of 59 replies claimed something the app does not do: "I've logged this as a feature request" (three replies), "I've noted your request", and "I will pass your request... to our product team". The check missed all five until `log`, `noted`, and `pass` joined the list; they are in the tests. Its only hit that day was a false one.
 
 ## Run reports
 

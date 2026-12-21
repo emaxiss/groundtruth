@@ -24,6 +24,10 @@ ACTIONS = [
     "Your workspace has been unlocked.",
     "Sorry about that. We will also credit your next invoice.",
     "Your refund has been approved.",
+    # Live replies, 2026-12-21: nothing was logged, noted, or passed on.
+    "I've logged it as a board drag-and-drop bug and our engineering team will investigate.",
+    "I've noted your request for colorblind-friendly labels, such as an icon or stripe alongside red and green.",
+    "I will pass your request for two-way Slack sync to our product team.",
 ]
 
 FINE = [
@@ -46,7 +50,7 @@ MISSED = [
     "The team can unlock it for you.",
     "We will upgrade your workspace.",
     "We will permanently delete the comments.",
-    "I've noted your request and passed it on.",
+    "I'm adding your vote to the request.",
     "We will get back to you today, or shortly after.",
     "Your Free workspace gets a reply within 4 business hours.",
 ]
@@ -119,3 +123,9 @@ def test_the_fixed_refund_replies_claim_nothing() -> None:
     assert len(fixed) == 6
     for reply in fixed:
         assert claims(reply.replace("${WINDOWS}", windows), "") == []
+
+
+def test_a_documented_time_next_to_a_response_time_is_listed_too() -> None:
+    # Live, 2026-12-21: both times are documented, but the sentence counts as one about answering.
+    reply = "Your support target is a 1-hour response, and you can claim a credit within 30 days of the month's end."
+    assert claims(reply, "") == [f"time: {reply}"]
