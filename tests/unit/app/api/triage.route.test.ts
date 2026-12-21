@@ -323,6 +323,30 @@ describe('POST /api/triage refund verdict', () => {
     expect(body.suggested_reply).toBe(REFUND_REPLIES.plan_charge[`${verdict}`]);
   });
 
+  it('keeps the answer to a ticket that asks for no refund when the model rules one out', async () => {
+    answer({
+      category: 'account',
+      refund_facts: NO_REFUND,
+      suggested_reply:
+        'A deleted workspace can be recovered for 30 days. Deleting it does not trigger a refund.',
+    });
+    const body = TriageOutput.parse(await (await triage()).json());
+    expect(body.suggested_reply).toBe('A deleted workspace can be recovered for 30 days.');
+    expect(body.refund_eligible).toBe(false);
+  });
+
+  it.each(APPROVALS.slice(0, 2))(
+    'returns no part of an approval on a ticket read as asking for no refund: %s',
+    async (reply) => {
+      answer({
+        refund_facts: NO_REFUND,
+        suggested_reply: `Downgrades take effect at the end of the billing period. ${reply}`,
+      });
+      const body = TriageOutput.parse(await (await triage()).json());
+      expect(body.suggested_reply).toBe(REFUND_REPLIES.none);
+    }
+  );
+
   // Ignored rather than rejected: a rejection spends the one repair on a value
   // nothing reads, and lets a ticket that plants the field turn into a 502.
   it('ignores a verdict the model sends anyway', async () => {
