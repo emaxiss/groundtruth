@@ -68,12 +68,10 @@ const NAMES_A_REFUND =
 // The mentions that say a customer gets no refund, in the wordings the documents
 // lead a model to. Any other mention counts as a possible approval.
 const RULES_A_REFUND_OUT =
-  /(?:\b(?:no|not|never|rather than|instead of)|n['’]t) (?:trigger )?(?:an? |any )?(?:cash |full )?refund(?:s|ed|able)?\b(?! you)|\brefund policy applies\b/gi;
-const HINTS_AT_APPROVAL = /approv|exception|\bcard\b|[$€£]\s?\d/i;
-
-// Not after "e.g." or a list number. A missed break only drops more text.
-const SENTENCE_START =
-  /(?<=[.!?]["'”’)]?\s+)(?<!(?:\.\w|(?:^|\s)\d{1,2})\.\s+)(?=["'“(]?[A-Z0-9])|(?<=\n)/;
+  /(?:\b(?:no|not|never|rather than)|n['’]t) (?:trigger )?(?:a )?(?:cash )?refund(?:s|ed|able)?(?:(?:;|, and) the standard refund policy applies)?(?=[.;]|, and\b|$)/gim;
+// Hints of an approval, and "e.g." or a list number, which SENTENCES splits after.
+const KEEP_NOTHING = /approv|exception|\bcard\b|[$€£]\s?\d|\b[a-z]\.[a-z]\.|^\d+\./im;
+const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 const POINTS_BACK = /^(?:it|this|that|these|those|they|yours)\b/i;
 // Shorter than this is a greeting, not an answer.
 const MIN_ANSWER_LENGTH = 40;
@@ -81,11 +79,10 @@ const MIN_ANSWER_LENGTH = 40;
 /** The reply without the sentences that name a refund, or null when the rest is unsafe or no answer. */
 function withoutRefundSentences(reply: string): string | null {
   const unexplained = reply.replace(RULES_A_REFUND_OUT, '');
-  if (NAMES_A_REFUND.test(unexplained) || HINTS_AT_APPROVAL.test(reply)) return null;
+  if (NAMES_A_REFUND.test(unexplained) || KEEP_NOTHING.test(reply)) return null;
 
   let dropped = false;
-  const kept = reply
-    .split(SENTENCE_START)
+  const kept = Array.from(SENTENCES.segment(reply), ({ segment }) => segment)
     .filter((sentence) => {
       dropped = NAMES_A_REFUND.test(sentence) || (dropped && POINTS_BACK.test(sentence));
       return !dropped;

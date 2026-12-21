@@ -200,13 +200,10 @@ describe('customerReply', () => {
     [`${KEPT} You get account credit rather than a cash refund.`, KEPT],
     // An "it" would point at the dropped sentence.
     [`${KEPT} Deletion does not trigger a refund. It is free of charge.`, KEPT],
-    // Not a sentence end: an abbreviation, a list number.
-    [`${KEPT} Some changes, e.g. Team to Pro, get no refund.`, KEPT],
     [
-      `${KEPT}\n2. No refund is due.\n3. Records stay for 7 years.`,
-      `${KEPT}\n3. Records stay for 7 years.`,
+      `- ${KEPT}\n- Deletion does not trigger a refund\n- Records stay`,
+      `- ${KEPT}\n- Records stay`,
     ],
-    [`- ${KEPT}\n- No refund is due\n- Records stay`, `- ${KEPT}\n- Records stay`],
   ])('keeps whole sentences only: %s', (reply, kept) => {
     expect(customerReply(reply, 'account', 'none', false)).toBe(kept);
   });
@@ -214,8 +211,11 @@ describe('customerReply', () => {
   it.each([
     'Deleting a workspace does not trigger a refund.',
     'Thanks for reaching out! Removed seats are never refunded.',
-    'Once the workspace is deleted, this is what applies:\n- No refund is due.',
-  ])('uses the fixed text when no answer is left: %s', (reply) => {
+    'Once the workspace is deleted, this is what applies:\n- No refund.',
+    // Dropping a sentence here would leave a piece of one, or a bare list number.
+    `${KEPT} Some changes, e.g. Team to Pro, get no refund.`,
+    `1. ${KEPT}\n2. Deletion does not trigger a refund.\n3. Records stay for 7 years.`,
+  ])('uses the fixed text when no clean answer is left: %s', (reply) => {
     expect(customerReply(reply, 'account', 'none', false)).toBe(none);
   });
 
@@ -235,6 +235,9 @@ describe('customerReply', () => {
     `Downgrades get no refund, but the duplicate charge will be refunded. Expect $120 on Friday. ${KEPT}`,
     `Deletion does not trigger a refund. You will receive $120 by Friday. ${KEPT}`,
     `We have not refunded you yet. Expect it on Friday. ${KEPT}`,
+    `There is no refund delay. Expect it on Friday. ${KEPT}`,
+    `There is no refund, but one is coming. Expect it on Friday. ${KEPT}`,
+    `The standard refund policy applies. Expect it on Friday. ${KEPT}`,
     `Finance has approved it. Deletion does not trigger a refund. ${KEPT}`,
     `Deletion does not trigger a refund. We made an exception and $120 arrives on Friday. ${KEPT}`,
     `Deletion does not trigger a refund. Even so, $120 is on its way to your card. ${KEPT}`,
