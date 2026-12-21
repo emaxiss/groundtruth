@@ -224,6 +224,18 @@ const TRIAGE_FIXTURES: Array<{ probe: RegExp; result: Record<string, unknown> }>
     },
   },
   {
+    // Adds, as live models do, that no refund follows.
+    probe: /delet(e|ing) (our|my|the|a) workspace/i,
+    result: {
+      category: 'account',
+      severity: 'low',
+      route_to: 'support_l1',
+      suggested_reply:
+        'Workspace deletion has a 30-day recoverable grace period, after which it is permanent. Deleting a workspace does not trigger a refund; the standard refund policy applies.',
+      confidence: 0.9,
+    },
+  },
+  {
     probe: /crash|data loss|lost (all )?(my )?(data|tasks)|outage|cannot access|500 error/i,
     result: {
       category: 'bug',

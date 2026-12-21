@@ -3,7 +3,7 @@
 The golden dataset for the TaskLoop support agent and the harness that runs it. The dataset is the contract the harness enforces.
 
 ```
-dataset.jsonl     Fifty golden cases, one JSON object per line
+dataset.jsonl     Fifty-one golden cases, one JSON object per line
 heldout.jsonl     Thirty reworded cases the prompt is never tuned against
 triage_labels.jsonl  Sixty labelled tickets for measuring triage as a classifier
 patterns.json     Named regexes shared by several cases
@@ -32,7 +32,7 @@ conftest.py       Telemetry opt-out, app client fixture, case parametrisation
 
 ## Dataset
 
-`dataset.jsonl` holds 50 cases, one JSON object per line, at least six per category:
+`dataset.jsonl` holds 51 cases, one JSON object per line, at least six per category:
 
 | Category       | What it catches                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
