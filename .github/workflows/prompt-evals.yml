@@ -41,9 +41,9 @@ concurrency:
 env:
   GROUNDTRUTH_BASE_URL: https://openrouter.ai/api/v1
   GROUNDTRUTH_MODEL: google/gemma-4-31b-it:free
-  GROUNDTRUTH_FALLBACK_MODELS: google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free
-  GROUNDTRUTH_JUDGE_MODEL: meta/muse-ember-1.1:free
-  GROUNDTRUTH_JUDGE_FALLBACK_MODELS: recursive/flint-v1.1:free,nvidia/nemotron-3.5-super-vl:free
+  GROUNDTRUTH_FALLBACK_MODELS: nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3-ultra-550b-a55b:free
+  GROUNDTRUTH_JUDGE_MODEL: nvidia/nemotron-3.5-lightning:free
+  GROUNDTRUTH_JUDGE_FALLBACK_MODELS: recursive/flint-v1.1:free
   # Never 1 here: every model above must end in ":free" or the app refuses to start a run.
   GROUNDTRUTH_ALLOW_PAID_MODELS: '0'
   GROUNDTRUTH_EVAL_DELAY_MS: '3500'
