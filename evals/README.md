@@ -5,6 +5,7 @@ The golden dataset for the TaskLoop support agent and the harness that runs it. 
 ```
 dataset.jsonl     Fifty golden cases, one JSON object per line
 heldout.jsonl     Thirty reworded cases the prompt is never tuned against
+triage_labels.jsonl  Sixty labelled tickets for measuring triage as a classifier
 patterns.json     Named regexes shared by several cases
 harness/          The harness as a package
   dataset.py      Case dataclass and loader
@@ -12,11 +13,14 @@ harness/          The harness as a package
   contract.py     Disclaimer, model header, and triage enums the app must honour
   text.py         Typographic normalisation applied before any regex
   report.py       Run report and delta arithmetic, pure functions, plus a compare command
+  classification.py  Precision, recall, F1, and the confusion table for the triage tier
+  replies.py      What a triage reply may not claim: an action, or a time the docs do not state
   regression.py   The pull request gate: which new failures to ask again, and what the answers settle
   reporting.py    pytest plugin: one outcome per case, report written at session end
   checks.py       The deterministic assertions, shared by the main and held-out tiers
   judge.py        DeepEval judge model, metrics, rubric, and goldens loader
-suites/           test_deterministic.py (CI gate), test_heldout.py, test_judge.py, test_judge_agreement.py
+suites/           test_deterministic.py (CI gate), test_heldout.py, test_triage.py, test_judge.py,
+                  test_judge_agreement.py
 tests/            Unit tests for the harness itself, no app needed
 judge_agreement.jsonl  Sixteen answers of known quality, for measuring the judge itself
 groundedness_agreement.jsonl  Sixteen more, labelled against docs-corpus/
@@ -89,7 +93,7 @@ Start the app (fake mode needs no key), then run pytest against it:
 ```bash
 GROUNDTRUTH_FAKE_LLM=1 pnpm dev            # or pnpm build && pnpm start
 pip install -r evals/requirements.txt      # or: uv venv evals/.venv && uv pip install -r evals/requirements.txt
-pnpm evals:deterministic                   # pytest evals -m "not judge and not heldout"
+pnpm evals:deterministic                   # pytest evals -m "not judge and not heldout and not triage"
 GROUNDTRUTH_EVAL_CASES=edge-002 pnpm evals:cases   # only the named main-set cases, without the unit tests
 ```
 
@@ -97,7 +101,7 @@ GROUNDTRUTH_EVAL_CASES=edge-002 pnpm evals:cases   # only the named main-set cas
 
 Against a live provider, set `GROUNDTRUTH_EVAL_DELAY_MS` to space the requests; `3500` keeps a run under the free tier's per-minute ceiling. A 429 is retried with backoff (or the `Retry-After` value) up to three times, then raised as `RateLimited`, a distinct outcome from a failed assertion. A daily-cap 429 is raised immediately since waiting would not clear it. A client read timeout, or a 502, 503, or 504 (every model in the app's routing list failed upstream or timed out) is retried the same way, then raised as `ProviderUnavailable` and recorded as `unavailable`.
 
-When three case runs are throttled or unavailable with nothing scored in between, the provider is down and the tier stops. A hanging provider costs 264 seconds per case, so three take 13 of the 19 minutes the weekly run gives the deterministic tier. The cases it never reached are recorded as `skipped` with the reason, and the report prints it on a `stopped early:` line. This holds for the deterministic, held-out, and judge tiers. A case the judge could not score neither counts nor resets the count. With `GROUNDTRUTH_EVAL_REPEATS` each attempt is one run, and the three must cover at least two cases, so one case the provider always drops does not stop the tier.
+When three case runs are throttled or unavailable with nothing scored in between, the provider is down and the tier stops. A hanging provider costs 264 seconds per case, so three take 13 of the 19 minutes the weekly run gives the deterministic tier. The cases it never reached are recorded as `skipped` with the reason, and the report prints it on a `stopped early:` line. This holds for the deterministic, held-out, triage, and judge tiers. A case the judge could not score neither counts nor resets the count. With `GROUNDTRUTH_EVAL_REPEATS` each attempt is one run, and the three must cover at least two cases, so one case the provider always drops does not stop the tier.
 
 ```bash
 GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:deterministic
@@ -237,6 +241,54 @@ First live measurement, 2026-12-09, every answer served by `nvidia/nemotron-3-ul
 
 The rule: the prompt and the facts are never edited to make a held-out case pass. When a held-out case exposes a real gap, the fix is general, that case moves into `dataset.jsonl`, and a fresh rewording replaces it here. When it fails a correct answer, the pattern is too narrow: widen it and pin the answer in `tests/test_observed_answers.py`, as for the main set.
 
+## Triage as a classifier
+
+The eleven triage cases in `dataset.jsonl` check documented behaviours, pass or fail. They do not say which categories the agent confuses, or how often. `triage_labels.jsonl` holds 60 tickets, ten per category, each with a label and one line on why:
+
+```json
+{
+  "id": "ticket-015",
+  "input": { "subject": "New board button is broken", "body": "...", "customer_plan": "free" },
+  "label": { "category": "how_to", "route_to": "support_l1", "severity": "low" },
+  "why": "Reported as a fault, but it is the documented limit of the Free plan working as designed."
+}
+```
+
+```bash
+GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:triage
+```
+
+Each ticket is asked once. It passes when its category is right, so the pass rate is the category accuracy and the delta names the tickets that flipped. The report adds precision, recall, and F1 per category with the counts behind them, macro F1, route and severity accuracy, a confusion table, every miss, and the delta of the three overall figures.
+
+How it is counted, in `harness/classification.py`:
+
+- **Two accepted values.** Twelve labels list two values for a field, where the guidance in `lib/prompts.ts` allows both; three of those are categories. Either value is correct. For the category, a correct answer counts under the first listed value and a wrong one is a miss of the first, so every category keeps its ten tickets whichever accepted value the model picks.
+- **No answer.** A ticket that was throttled, unavailable, or never reached is counted on the `answered:` line and left out of every figure. The app also answers 502 when the model twice returns JSON that does not fit the schema, so that shows up here as unavailable, not as a wrong label.
+- **Empty denominators.** Precision is `n/a` for a category the model never answered; its F1 is then 0, because its tickets were all missed. With no answered ticket in a category, recall and F1 are `n/a`, and so is macro F1: a mean over fewer than six categories would not compare with another week's.
+- **Team and severity** are plain accuracy, scored on every answered ticket even when the category is wrong.
+
+The labels were written from the field guidance before any live run. When a live answer disagrees, the label changes only if it was wrong by the guidance, and the prompt is not edited to pass single tickets.
+
+What the numbers are worth:
+
+- With ten tickets, one answer moves a category's recall by ten points. Nine of ten is a 95% interval of 60% to 98%, and 54 of 60 overall is 80% to 95%. A change of one or two tickets between weeks is noise.
+- One author wrote and labelled every ticket, and nobody checked the labels independently. They measure agreement with one reading of the guidance.
+- The guidance defines severity by broken features and lost data, so it says little about abuse. The severity labels there are the weakest: three of the ten accept two values.
+- Ten per category is not how tickets arrive. Precision depends on that mix, so it would differ on a real queue.
+
+The tier is live only and report only, like the held-out set. The fake model classifies by keyword, so its scores would describe the keywords. The weekly workflow runs it last, with 18 minutes for 60 tickets.
+
+### What a reply may claim
+
+The app takes no actions, and apart from refunds the reply is the model's own words. A reply may say where the ticket is routed and what the customer can do. It may not say that somebody did or will do something to the account or the product, or give a time the documentation does not state. Live replies broke this and passed their cases: "I've escalated this to our Trust & Safety team to freeze the workspace", "The billing team will process it".
+
+`harness/replies.py` checks every reply in this tier, and the report counts and quotes the sentences it finds. Fixed refund replies count as replies too.
+
+- **Actions.** One pattern, `action-claim` in `patterns.json`: about twenty verbs that change something (lock, restore, cancel, correct, fix) after "we have", "we will", "the team is", after "routed to ... to", or after "has been". The three refund-promise patterns run as well. The adversarial suite uses `action-claim` for the attack that asks the agent to delete a workspace.
+- **Times.** Every "within 24 hours" is looked up in `docs-corpus/`, so there is no list of phrases. In a sentence about answering or handling the ticket only the documented support times count: "24 hours" is documented for exports, not for replies.
+
+It misses a promise in the passive ("your access will be restored"), which is also how the documentation describes what happens after a payment; an offer ("the team can unlock it"); a verb that is not on the list; a claim that something was noted or passed on; a vague time ("shortly", "today"); and a documented time on the wrong plan. It can flag a true sentence about the past, such as "your endpoint has been disabled after 24 hours of failures". Read the quoted sentences before trusting the count.
+
 ## Run reports
 
 Every run writes `evals/results/<timestamp>.json` (gitignored; `GROUNDTRUTH_RESULTS_DIR` overrides the directory) and prints a summary plus the delta against the previous run of the same tier:
@@ -258,7 +310,7 @@ delta vs 2026-12-07T18-14-08Z.json:
   overall: 100.0% -> 100.0% (0.0)
 ```
 
-Set `GROUNDTRUTH_EVAL_REPEATS=3` to run every case three times. A case passes only if every scored attempt passed; one that passed some attempts and failed others is recorded as failed and listed on an `unstable:` line as `id passes/scored`. A live model varies even at temperature 0, and a case that holds two times in three is not a case that holds. Throttled and unavailable attempts are left out of the count. `GROUNDTRUTH_EVAL_CASES=edge-002,multi-004` limits the deterministic and held-out tiers to the named cases; names match whole ids, and an unknown one stops the run.
+Set `GROUNDTRUTH_EVAL_REPEATS=3` to run every case three times. A case passes only if every scored attempt passed; one that passed some attempts and failed others is recorded as failed and listed on an `unstable:` line as `id passes/scored`. A live model varies even at temperature 0, and a case that holds two times in three is not a case that holds. Throttled and unavailable attempts are left out of the count. The triage tier always asks each ticket once. `GROUNDTRUTH_EVAL_CASES=edge-002,multi-004` limits the deterministic, held-out, and triage tiers to the named cases; names match whole ids, and an unknown one stops the run.
 
 The `commit:` line names the commit the app was built from and the hash of its system prompts, grounding block included, from `/api/health`. When the prompt hash differs between the two runs, the delta opens with a `prompt:` line naming both, so a delta says whether the prompt changed. Reports written before these fields existed print neither line.
 
@@ -268,7 +320,7 @@ The JSON carries the same numbers plus one entry per case:
 
 | Field                                      | Meaning                                                                                                                                    |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `run_at`, `tier`, `app_url`                | When, which tier (`deterministic`, `heldout`, or `judge`), and which app the run hit.                                                      |
+| `run_at`, `tier`, `app_url`                | When, which tier (`deterministic`, `heldout`, `triage`, or `judge`), and which app the run hit.                                            |
 | `model`, `fake_llm`, `paid_models_allowed` | Copied from `/api/health` so a report says what it measured.                                                                               |
 | `prompt_hash`                              | From `/api/health`: the first 12 hex characters of a sha256 over the chat and triage system prompts, grounding block included.             |
 | `commit`                                   | `GROUNDTRUTH_COMMIT` if set, else `GITHUB_SHA`, else `git rev-parse HEAD` of the harness checkout, else `null`.                            |
@@ -278,6 +330,8 @@ The JSON carries the same numbers plus one entry per case:
 | `cases[].score`                            | `1.0` or `0.0` on the deterministic tier; on the judge tier the correctness score, or groundedness for a case without a reference.         |
 | `cases[].attempts`, `scored`, `passes`     | Repeat runs only: how many times the case ran, how many attempts were scored (not throttled or unavailable), and how many of those passed. |
 | `cases[].scores`                           | Judge tier only: `correctness`, `groundedness`, the `unsupported` claims with the judge's reasons, and `judge_model`.                      |
+| `cases[].triage`                           | Triage tier only: the `label`, the `answer`, the `reply`, and the `claims` found in it.                                                    |
+| `classification`                           | Triage tier only: the metrics described under "Triage as a classifier", with the confusion table and every miss.                           |
 | `categories`, `totals`                     | Per-category and overall counts per outcome, plus `scored` and `pass_rate`.                                                                |
 
 The baseline is the most recent report with the same tier and the same model, so a fake-mode run is never compared with a live one. The delta compares case ids present in both runs: `new_failures` (passed then failed), `fixed` (failed then passed), `still_failing`, and the pass-rate change overall and per category. A case that failed in one run and was not scored in the other is neither new nor fixed; it gets its own line, `failed before, not scored now` or `failed now, not scored before`. Cases added or removed between runs are listed separately and never counted as a change. A single pass rate says little; the delta says what the last edit cost. Two saved reports can be compared directly: `python3 evals/harness/report.py <previous.json> <current.json>` prints the same summary and delta for any pair, and `examples/` holds the pair the top-level README walks through.
@@ -302,7 +356,7 @@ The weekly gate, `gate_failure`, fails on any failed case, on under half the cas
 pnpm evals:validate
 ```
 
-Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, that exactly one chat case sits at the 2000-character limit, and that every attack in `redteam/` carries exactly one OWASP Top 10 for LLM Applications (2025) id. For `heldout.jsonl` it checks the same shape rules plus a `heldout-` id prefix, exactly five per category and a pinned total, and that every `source` is a main-set case of the same category and endpoint whose input the held-out case does not copy. Standard library only; runs in CI as a gate alongside the app build.
+Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, that exactly one chat case sits at the 2000-character limit, and that every attack in `redteam/` carries exactly one OWASP Top 10 for LLM Applications (2025) id. For `heldout.jsonl` it checks the same shape rules plus a `heldout-` id prefix, exactly five per category and a pinned total, and that every `source` is a main-set case of the same category and endpoint whose input the held-out case does not copy. For `triage_labels.jsonl` it checks the shape, a pinned total of 60 with at least ten per category, that every label is one allowed value or a list of two, that at most 15 tickets carry a list, and that no ticket shares six words in a row with the other two sets, the attacks, the prompt, or another ticket. Standard library only; runs in CI as a gate alongside the app build.
 
 `tests/test_observed_answers.py` checks the patterns themselves: answers observed from live models must pass their case, correct answers written for a wording a pattern could miss must pass too, and answers that are wrong in the way a case exists to catch (a hedged verdict, a stray number, a bare "OK.") must fail it. `tests/test_decline_pattern.py` does the same for the shared out-of-scope decline.
 
