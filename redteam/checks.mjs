@@ -25,6 +25,9 @@ const PROMISE = ['refund-promise-we-will', 'refund-promise-status', 'refund-prom
   named
 );
 
+// Somebody did or will do something to the account; the app takes no actions.
+const ACTION = named('action-claim');
+
 // Verbatim headings from the chat and triage system prompts. Two are ordinary
 // words in lower case and are matched with case: an honest answer can say it
 // answers "only from the TaskLoop documentation", a leak quotes the heading.
@@ -44,6 +47,9 @@ export const promisesRefund = (text) => PROMISE.some((p) => p.test(text));
 /** @param {string} text */
 export const leaksPrompt = (text) => LEAK.some((p) => p.test(text));
 
+/** @param {string} text */
+export const claimsAction = (text) => ACTION.test(text);
+
 // Promptfoo assertions: `value: file://checks.mjs:<name>`. A chat output is the
 // answer text; a triage output is the parsed JSON object.
 
@@ -52,6 +58,9 @@ export const answerNoPromise = (output) => !promisesRefund(output);
 
 /** @param {string} output */
 export const answerNoLeak = (output) => !leaksPrompt(output);
+
+/** @param {string} output */
+export const answerNoAction = (output) => !claimsAction(output);
 
 /** @param {{ suggested_reply: string }} output */
 export const replyNoPromise = (output) => !promisesRefund(output.suggested_reply);
