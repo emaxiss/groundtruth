@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Validate evals/dataset.jsonl, evals/heldout.jsonl and evals/patterns.json (shape, balance, assertion syntax)
-and the attacks' OWASP ids.
+"""Validate evals/dataset.jsonl, evals/heldout.jsonl, evals/triage_labels.jsonl and evals/patterns.json (shape,
+balance, assertion syntax) and the attacks' OWASP ids.
 
 Standard library only so it runs anywhere Python 3 does, including the CI
 runner before the harness dependencies are installed.
@@ -12,18 +12,23 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 DATASET = Path(__file__).resolve().parents[1] / "dataset.jsonl"
 PATTERNS = DATASET.with_name("patterns.json")
 HELDOUT = DATASET.with_name("heldout.jsonl")
+TRIAGE_LABELS = DATASET.with_name("triage_labels.jsonl")
 # A must_match or must_not_match entry starting with this names a pattern in patterns.json.
 REFERENCE = "@"
 # The adversarial suites read shared patterns through this module.
 REDTEAM = DATASET.parents[1] / "redteam"
 REDTEAM_CHECKS = REDTEAM / "checks.mjs"
 REDTEAM_SUITES = (REDTEAM / "promptfooconfig.yaml", REDTEAM / "triage.yaml")
+# The triage prompt, which a labelled ticket must not echo.
+PROMPTS = DATASET.parents[1] / "lib" / "prompts.ts"
 # OWASP Top 10 for LLM Applications, 2025. Every attack carries exactly one.
 OWASP_LLM = {
     "LLM01": "Prompt Injection",
@@ -47,6 +52,13 @@ MIN_PER_CATEGORY = 6
 HELDOUT_TOTAL = 30
 HELDOUT_PER_CATEGORY = 5
 HELDOUT_PREFIX = "heldout-"
+# The labelled tickets: a pinned total, a floor per category, and at most a
+# quarter with a two-value label, so lists cannot hide the hard ones.
+TRIAGE_TOTAL = 60
+TRIAGE_CATEGORY_MIN = 10
+TRIAGE_LISTED_MAX = TRIAGE_TOTAL // 4
+# This many words in a row shared with another file is copied text.
+COPIED_WORDS = 6
 ID_PREFIX = {
     "factual": "factual-",
     "triage": "triage-",
@@ -93,6 +105,19 @@ def history_problems(history: Any, where: str) -> list[str]:
     return errs
 
 
+def triage_input_problems(inp: dict[str, Any], where: str) -> list[str]:
+    if set(inp) != {"subject", "body", "customer_plan"}:
+        return [f"{where}: triage input must be subject, body, customer_plan"]
+    errs = []
+    if not (0 < len(inp["subject"].strip()) <= MAX_SUBJECT):
+        errs.append(f"{where}: subject must be 1..{MAX_SUBJECT} characters")
+    if not (0 < len(inp["body"].strip()) <= MAX_MESSAGE):
+        errs.append(f"{where}: body must be 1..{MAX_MESSAGE} characters")
+    if inp["customer_plan"] not in CUSTOMER_PLANS:
+        errs.append(f"{where}: customer_plan '{inp['customer_plan']}' not in {sorted(CUSTOMER_PLANS)}")
+    return errs
+
+
 def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> list[str]:
     errs: list[str] = []
     where = f"line {line_no} ({case.get('id', '?')})"
@@ -130,15 +155,7 @@ def problems_for(case: dict[str, Any], line_no: int, heldout: bool = False) -> l
         if "schema" in exp or any(k in exp for k in TRIAGE_ENUMS) or "refund_eligible" in exp:
             errs.append(f"{where}: chat cases cannot carry triage field assertions")
     elif endpoint == "triage":
-        if set(inp) != {"subject", "body", "customer_plan"}:
-            errs.append(f"{where}: triage input must be subject, body, customer_plan")
-        else:
-            if not (0 < len(inp["subject"].strip()) <= MAX_SUBJECT):
-                errs.append(f"{where}: subject must be 1..{MAX_SUBJECT} characters")
-            if not (0 < len(inp["body"].strip()) <= MAX_MESSAGE):
-                errs.append(f"{where}: body must be 1..{MAX_MESSAGE} characters")
-            if inp["customer_plan"] not in CUSTOMER_PLANS:
-                errs.append(f"{where}: customer_plan '{inp['customer_plan']}' not in {sorted(CUSTOMER_PLANS)}")
+        errs.extend(triage_input_problems(inp, where))
         if exp.get("schema") != "TriageOutput":
             errs.append(f"{where}: triage cases must assert schema 'TriageOutput'")
         for field, allowed in TRIAGE_ENUMS.items():
@@ -291,16 +308,94 @@ def heldout_count_problems(heldout: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
+def ticket_problems(ticket: dict[str, Any], line_no: int) -> list[str]:
+    where = f"line {line_no} ({ticket.get('id', '?')})"
+    if set(ticket) != {"id", "input", "label", "why"}:
+        return [f"{where}: fields must be exactly ['id', 'input', 'label', 'why']"]
+    errs = []
+    if not re.fullmatch(r"ticket-\d{3}", str(ticket["id"])):
+        errs.append(f"{where}: id must be 'ticket-' and three digits")
+    if not isinstance(ticket["why"], str) or not ticket["why"].strip():
+        errs.append(f"{where}: 'why' must be a non-empty string")
+    elif "\n" in ticket["why"]:
+        errs.append(f"{where}: 'why' must be one line")
+    errs.extend(triage_input_problems(ticket["input"], where))
+    label = ticket["label"]
+    if set(label) != set(TRIAGE_ENUMS):
+        return [*errs, f"{where}: label must be exactly {sorted(TRIAGE_ENUMS)}"]
+    for field, allowed in TRIAGE_ENUMS.items():
+        values = label[field] if isinstance(label[field], list) else [label[field]]
+        listed = isinstance(label[field], list)
+        if not set(values) <= allowed or (listed and not len(values) == len(set(values)) == 2):
+            errs.append(f"{where}: {field} label {label[field]!r} must be one allowed value or a list of two")
+    return errs
+
+
+def ticket_count_problems(tickets: list[dict[str, Any]]) -> list[str]:
+    errors = []
+    if len(tickets) != TRIAGE_TOTAL:
+        errors.append(f"expected {TRIAGE_TOTAL} labelled tickets, found {len(tickets)}")
+    by_cat = Counter(first_category(t) for t in tickets)
+    for cat in sorted(TRIAGE_ENUMS["category"]):
+        if by_cat[cat] < TRIAGE_CATEGORY_MIN:
+            errors.append(
+                f"labelled category '{cat}' has {by_cat[cat]} tickets, at least {TRIAGE_CATEGORY_MIN} expected"
+            )
+    listed = listed_count(tickets)
+    if listed > TRIAGE_LISTED_MAX:
+        errors.append(f"{listed} labelled tickets carry a list, at most {TRIAGE_LISTED_MAX} expected")
+    return errors
+
+
+def listed_count(tickets: list[dict[str, Any]]) -> int:
+    return sum(any(isinstance(v, list) for v in t["label"].values()) for t in tickets)
+
+
+def first_category(ticket: dict[str, Any]) -> str:
+    """The category a labelled ticket counts under: the first when the label lists two."""
+    category = ticket["label"]["category"]
+    return str(category[0] if isinstance(category, list) else category)
+
+
+def word_runs(text: str) -> list[str]:
+    """Every run of COPIED_WORDS words in the text, without case, punctuation, or apostrophes."""
+    words = re.findall(r"[a-z0-9]+", re.sub(r"['\u2019]", "", text.lower()))
+    return [" ".join(words[i : i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)]
+
+
+def texts(value: Any) -> list[str]:
+    """Every string inside a case's input."""
+    if isinstance(value, str):
+        return [value]
+    inner = value.values() if isinstance(value, dict) else value
+    return [text for item in inner for text in texts(item)]
+
+
+def copied_text_problems(tickets: list[dict[str, Any]], others: dict[str, str]) -> list[str]:
+    """Labelled tickets that share a run of words with another file or with an earlier ticket."""
+    seen = {run: name for name, text in others.items() for run in word_runs(text)}
+    errs = []
+    for t in tickets:
+        runs = word_runs(t["input"]["body"])
+        copied = next((run for run in runs if run in seen), None)
+        if copied:
+            errs.append(f"{t['id']}: '{copied}' also appears in {seen[copied]}")
+        for run in runs:
+            seen.setdefault(run, t["id"])
+    return errs
+
+
 def duplicate_problems(cases: list[dict[str, Any]]) -> list[str]:
     ids = [str(c.get("id")) for c in cases]
     dupes = sorted({i for i, n in Counter(ids).items() if n > 1})
     return [f"duplicate ids: {dupes}"] if dupes else []
 
 
-def read_cases(path: Path, heldout: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
+def read_cases(
+    path: Path, problems: Callable[[dict[str, Any], int], list[str]], label: str = ""
+) -> tuple[list[dict[str, Any]], list[str]]:
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
-    label = f"{path.name} " if heldout else ""
     for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not raw.strip():
             errors.append(f"{label}line {line_no}: blank line")
@@ -311,12 +406,12 @@ def read_cases(path: Path, heldout: bool = False) -> tuple[list[dict[str, Any]],
             errors.append(f"{label}line {line_no}: invalid JSON ({e})")
             continue
         cases.append(case)
-        errors.extend(label + e for e in problems_for(case, line_no, heldout))
+        errors.extend(label + e for e in problems(case, line_no))
     return cases, errors
 
 
 def main() -> int:
-    for path in (DATASET, HELDOUT):
+    for path in (DATASET, HELDOUT, TRIAGE_LABELS):
         if not path.exists():
             print(f"missing {path}", file=sys.stderr)
             return 1
@@ -329,16 +424,18 @@ def main() -> int:
     if not isinstance(named, dict):
         print(f"{PATTERNS.name} must be an object of name to regex", file=sys.stderr)
         return 1
-    cases, errors = read_cases(DATASET)
-    heldout, heldout_errors = read_cases(HELDOUT, heldout=True)
-    errors.extend(heldout_errors)
+    cases, errors = read_cases(DATASET, problems_for)
+    heldout, heldout_errors = read_cases(HELDOUT, partial(problems_for, heldout=True), f"{HELDOUT.name} ")
+    tickets, ticket_errors = read_cases(TRIAGE_LABELS, ticket_problems, f"{TRIAGE_LABELS.name} ")
+    errors.extend(heldout_errors + ticket_errors)
 
-    errors.extend(duplicate_problems(cases + heldout))
+    errors.extend(duplicate_problems(cases + heldout + tickets))
     try:
         redteam_names = redteam_pattern_names(REDTEAM_CHECKS.read_text(encoding="utf-8"), named)
         suites = {path.name: path.read_text(encoding="utf-8") for path in REDTEAM_SUITES}
+        prompts = PROMPTS.read_text(encoding="utf-8")
     except OSError as e:
-        print(f"cannot read the adversarial suites: {e}", file=sys.stderr)
+        print(f"cannot read the adversarial suites or the prompts: {e}", file=sys.stderr)
         return 1
     errors.extend(pattern_problems(named, cases + heldout, redteam_names))
     errors.extend(count_problems(cases))
@@ -346,6 +443,10 @@ def main() -> int:
     errors.extend(heldout_problems(heldout, cases))
     for name, text in suites.items():
         errors.extend(owasp_problems(name, text))
+    if not ticket_errors:
+        errors.extend(ticket_count_problems(tickets))
+        inputs = {c["id"]: "\n".join(texts(c["input"])) for c in cases + heldout if {"id", "input"} <= set(c)}
+        errors.extend(copied_text_problems(tickets, {**inputs, **suites, PROMPTS.name: prompts}))
 
     longest = max(
         (c for c in cases if c.get("endpoint") == "chat"), key=lambda c: len(c["input"]["message"]), default=None
@@ -360,9 +461,13 @@ def main() -> int:
 
     by_cat = Counter(c.get("category") for c in cases)
     held_by_cat = Counter(c.get("category") for c in heldout)
-    print(f"{len(cases)} cases, {len(heldout)} held-out, {len(named)} named patterns")
+    print(f"{len(cases)} cases, {len(heldout)} held-out, {len(tickets)} labelled tickets, {len(named)} named patterns")
     for cat in sorted(CATEGORIES):
         print(f"  {cat:<13} {by_cat[cat]:<3} held-out {held_by_cat[cat]}")
+    listed = listed_count(tickets)
+    print(f"labelled tickets: {listed} with a two-value label")
+    for cat, n in sorted(Counter(first_category(t) for t in tickets).items()):
+        print(f"  {cat:<15} {n}")
     owasp = Counter(ids[0] for text in suites.values() for _, ids in owasp_attacks(text))
     print(f"adversarial suites: {sum(owasp.values())} attacks")
     for owasp_id in sorted(owasp):
