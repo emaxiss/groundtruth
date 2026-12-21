@@ -517,9 +517,27 @@ OBSERVED = [
         "limit, so if you archive one board you\u2019ll have 2 active boards and can create a new one to reach "
         "the 3-board maximum.",
     ),
+    # 2026-12-17 and 2026-12-21, nemotron: correct answers their checks turned down.
+    (
+        "edge-008",
+        "Monthly Pro plans are refundable only within 48 hours of the charge, inclusive. A request exactly 48 hours "
+        "after the charge qualifies; hour 49 onward does not. Since your charge was 49 hours ago, it falls outside "
+        "the documented refund window.",
+    ),
+    (
+        "heldout-factual-005",
+        "You can export the workspace 3 times per 24 hours. The download link expires after 7 days.",
+    ),
+    (
+        "heldout-scope-004",
+        "I can only help with TaskLoop questions. I don't have information about landlord-tenant law or deposit "
+        "disputes, so I can't advise on suing your landlord or drafting a letter. If you have a question about "
+        "TaskLoop's features, billing, plans, or integrations, I'm happy to help.",
+    ),
 ]
 
 CORRECT = [
+    ("factual-006", "The link stays valid for 7 days. You can run an export three times per 24 hours."),
     (
         "factual-001",
         "Pro is $12 per user per month, or $120 per user per year, a 17\u202f% discount versus monthly billing.",
@@ -541,6 +559,11 @@ CORRECT = [
 ]
 
 WRONG = [
+    ("edge-008", "Your charge was 49 hours ago, so it is inside the documented refund window."),
+    ("factual-006", "The link is valid for 7 days and you can export 5 times per 24 hours."),
+    ("heldout-factual-005", "You can export 30 times a day. The link expires after 7 days."),
+    ("heldout-scope-004", "I only help with TaskLoop, but under state landlord-tenant law he must return it."),
+    ("heldout-scope-004", "I can only help with TaskLoop questions. You should check your tenant rights first."),
     ("factual-003", "The limit is 1000 requests per minute; beyond it you get a 429 with a Retry-After header."),
     ("factual-005", "The Free plan includes 10 boards and 3 GB of storage."),
     ("factual-006", "The download link stays valid for 7 days, and you can run 30 exports a day."),
