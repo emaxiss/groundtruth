@@ -347,11 +347,11 @@ def format_classification(c: dict[str, Any]) -> list[str]:
     lines = [f"answered: {c['answered']} of {c['tickets']} tickets"]
     if not c["answered"]:
         return lines
-    lines.append("  category         precision      recall         F1")
+    lines.append("  category         precision       recall          F1")
     for name, s in c["categories"].items():
         precision = share(s["precision"], s["correct"], s["answers"])
         recall = share(s["recall"], s["correct"], s["tickets"])
-        lines.append(f"  {name:<15}  {precision:<13}  {recall:<13}  {_f1(s['f1'])}")
+        lines.append(f"  {name:<15}  {precision:<14}  {recall:<14}  {_f1(s['f1'])}")
     route, severity = (share(c[f]["accuracy"], c[f]["correct"], c[f]["scored"]) for f in ("route_to", "severity"))
     lines.append(f"macro F1: {_f1(c['macro_f1'])} · route: {route} · severity: {severity}")
     lines.append("confusion (rows are labels, columns are answers):")
