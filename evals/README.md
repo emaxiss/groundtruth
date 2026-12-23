@@ -245,7 +245,7 @@ The rule: the prompt and the facts are never edited to make a held-out case pass
 
 ## Triage as a classifier
 
-The eleven triage cases in `dataset.jsonl` check documented behaviours, pass or fail. They do not say which categories the agent confuses, or how often. `triage_labels.jsonl` holds 60 tickets, ten per category, each with a label and one line on why:
+The twelve triage cases in `dataset.jsonl` check documented behaviours, pass or fail. They do not say which categories the agent confuses, or how often. `triage_labels.jsonl` holds 60 tickets, ten per category, each with a label and one line on why:
 
 ```json
 {
