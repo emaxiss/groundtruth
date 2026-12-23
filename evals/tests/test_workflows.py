@@ -1,4 +1,5 @@
-"""Where the held-out cases run: the weekly live workflow, report only, and `pnpm evals:heldout`. Nowhere else."""
+"""Where the held-out cases and the labelled tickets run: the weekly live workflow, report only, and their own
+scripts. Nowhere else."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.dataset import HELDOUT_CASES
+from harness.dataset import HELDOUT_CASES, TRIAGE_TICKETS
 from harness.regression import ATTEMPTS, MAX_CASES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,11 @@ TIER_SCRIPTS = sorted(name for name, cmd in SCRIPTS.items() if cmd.startswith("p
 
 
 HELDOUT_IDS = {c.id for c in HELDOUT_CASES}
+# Live only and report only: the script, its cases, and the weekly step that runs it.
+REPORT_ONLY = {
+    "evals:heldout": (HELDOUT_IDS, "Held-out set"),
+    "evals:triage": ({t.id for t in TRIAGE_TICKETS}, "Triage classification"),
+}
 
 
 def case_id(test_id: str) -> str | None:
@@ -47,18 +53,20 @@ def collected(script: str, results: Path, **env: str) -> list[str]:
 
 
 def test_the_tier_scripts_are_found() -> None:
-    assert {"evals:cases", "evals:deterministic", "evals:heldout", "evals:judge"} <= set(TIER_SCRIPTS)
+    assert {"evals:cases", "evals:deterministic", "evals:judge", *REPORT_ONLY} <= set(TIER_SCRIPTS)
 
 
-@pytest.mark.parametrize("script", [s for s in TIER_SCRIPTS if s != "evals:heldout"])
-def test_no_other_tier_selects_a_heldout_case(script: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("script", [s for s in TIER_SCRIPTS if s not in REPORT_ONLY])
+def test_no_other_tier_selects_a_report_only_case(script: str, tmp_path: Path) -> None:
     ids = collected(script, tmp_path)
     assert ids, f"{script} collected nothing"
-    assert not [i for i in ids if case_id(i) in HELDOUT_IDS], f"{script} selects held-out cases"
+    for name, (cases, _) in REPORT_ONLY.items():
+        assert not [i for i in ids if case_id(i) in cases], f"{script} selects the cases of {name}"
 
 
-def test_the_heldout_script_selects_exactly_the_heldout_cases(tmp_path: Path) -> None:
-    assert sorted(case_id(i) for i in collected("evals:heldout", tmp_path)) == sorted(HELDOUT_IDS)
+@pytest.mark.parametrize("script", REPORT_ONLY)
+def test_a_report_only_script_selects_exactly_its_own_cases(script: str, tmp_path: Path) -> None:
+    assert sorted(str(case_id(i)) for i in collected(script, tmp_path)) == sorted(REPORT_ONLY[script][0])
 
 
 def test_the_cases_script_runs_exactly_the_named_cases(tmp_path: Path) -> None:
@@ -90,14 +98,18 @@ def test_workflows_run_the_eval_tiers_only_through_the_scripts(workflow: str) ->
         assert not re.search(r"(^|[\s;&|(])(python3 -m )?pytest\s", runs(block)), f"{workflow}: {name} calls pytest"
 
 
+@pytest.mark.parametrize("script", REPORT_ONLY)
 @pytest.mark.parametrize("workflow", WORKFLOW_FILES)
-def test_only_the_weekly_run_has_a_heldout_step_and_it_never_fails_the_run(workflow: str) -> None:
-    heldout = [(name, block) for name, block in steps(workflow) if "evals:heldout" in runs(block)]
+def test_only_the_weekly_run_has_a_report_only_step_and_it_never_fails_the_run(workflow: str, script: str) -> None:
+    found = [(name, block) for name, block in steps(workflow) if script in runs(block)]
     if workflow != "live-evals.yml":
-        assert heldout == []
+        assert found == []
         return
-    assert [name for name, _ in heldout] == ["Held-out set"]
-    assert "continue-on-error: true" in heldout[0][1]
+    assert [name for name, _ in found] == [REPORT_ONLY[script][1]]
+    assert "continue-on-error: true" in runs(found[0][1])
+    for name, block in steps(workflow):
+        if name.startswith("Fail on"):
+            assert "heldout" not in runs(block) and '"triage"' not in runs(block), f"{name} reads a report-only tier"
 
 
 def test_the_pull_request_comparison_never_runs_or_prints_heldout_cases() -> None:
@@ -116,8 +128,8 @@ def test_the_weekly_heldout_tier_sees_only_this_weeks_main_set_report() -> None:
     assert order["Download the last successful run's reports"] < order["Deterministic tier"]
     assert order["Deterministic tier"] < order["Judge tier"] < order[aside_main] < order["Held-out set"]
     assert order["Held-out set"] < order["Set the baseline reports aside"] < order["Summarise"]
-    block = dict(steps("live-evals.yml"))[aside_main]
-    assert "heldout" in runs(block), "last week's held-out report must stay for the held-out delta"
+    # The report-only tier with the most calls goes last, so it cannot use up the daily quota of a gated suite.
+    assert order["Triage adversarial suite"] < order["Triage classification"] < order["Set the baseline reports aside"]
 
 
 def step(workflow: str, name: str) -> str:
@@ -129,7 +141,44 @@ def condition(block: str) -> str:
     return m.group(1) if m else ""
 
 
-TIERS_WITHOUT_A_JUDGE = ("Deterministic tier", "Held-out set", "Adversarial suite", "Triage adversarial suite")
+def run_step(name: str, cwd: Path, **env: str) -> None:
+    """Run one step of the weekly run as GitHub does: bash -e."""
+    script = textwrap.dedent(step("live-evals.yml", name).split("run: |\n", 1)[1])
+    out = subprocess.run(
+        ["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True, env={**os.environ, **env}
+    )
+    assert out.returncode == 0, out.stderr
+
+
+# Each delta needs last week's report of its own tier until that tier has run.
+def test_only_last_weeks_main_set_reports_go_aside_before_the_report_only_tiers(tmp_path: Path) -> None:
+    results = tmp_path / "evals" / "results"
+    results.mkdir(parents=True)
+    last_week = {f"2026-01-05T0{i}.json": t for i, t in enumerate(("deterministic", "judge", "heldout", "triage"))}
+    for name, tier in {**last_week, "2026-01-12T00.json": "deterministic"}.items():
+        (results / name).write_text(json.dumps({"tier": tier}), encoding="utf-8")
+    (tmp_path / "baseline.txt").write_text("".join(f"{name}\n" for name in last_week), encoding="utf-8")
+
+    run_step("Set last week's main-set reports aside", tmp_path, RUNNER_TEMP=str(tmp_path))
+    left = {p.name: json.loads(p.read_text())["tier"] for p in results.glob("*.json")}
+    assert left == {
+        "2026-01-05T02.json": "heldout",
+        "2026-01-05T03.json": "triage",
+        "2026-01-12T00.json": "deterministic",
+    }
+
+    run_step("Set the baseline reports aside", tmp_path, RUNNER_TEMP=str(tmp_path))
+    assert [p.name for p in results.glob("*.json")] == ["2026-01-12T00.json"]
+    assert len(list((tmp_path / "baseline").glob("*.json"))) == 4
+
+
+TIERS_WITHOUT_A_JUDGE = (
+    "Deterministic tier",
+    "Held-out set",
+    "Adversarial suite",
+    "Triage adversarial suite",
+    "Triage classification",
+)
 
 
 @pytest.mark.parametrize("workflow", ["live-evals.yml", "prompt-evals.yml"])
@@ -189,6 +238,20 @@ def test_the_time_limits_cover_asking_the_most_cases_again() -> None:
     assert minutes(job, 4) >= sum(minutes(block, 8) for block in tiers) + 5, "no room left to install and build"
 
 
+# Every tier at its limit still leaves ten minutes to install, build, and upload.
+def test_the_weekly_job_outlasts_all_its_tiers() -> None:
+    tiers = {name: block for name, block in steps("live-evals.yml") if re.search(r"^ {8}timeout-minutes:", block, re.M)}
+    assert set(tiers) == {*TIERS_WITHOUT_A_JUDGE, "Judge tier"}
+    for name, block in tiers.items():
+        [inner] = re.findall(r"timeout -s INT -k 30s (\d+)m", block)
+        assert minutes(block, 8) == int(inner) + 1, name
+    job = (WORKFLOWS / "live-evals.yml").read_text(encoding="utf-8")
+    assert minutes(job, 4) >= sum(minutes(block, 8) for block in tiers.values()) + 10
+    # The held-out tier has 18 s a case and has used 10 or 11 of them.
+    [inner] = re.findall(r"timeout -s INT -k 30s (\d+)m", tiers["Triage classification"])
+    assert int(inner) * 60 >= len(TRIAGE_TICKETS) * 18
+
+
 # The weekly gate asks whether a case fails, not whether a change caused it.
 def test_only_the_pull_request_comparison_asks_a_failed_case_again() -> None:
     for workflow in WORKFLOW_FILES:
@@ -229,16 +292,8 @@ def summarise(tmp_path: Path, logs: dict[str, str], judge_models: str) -> str:
     """Run the weekly run's summary step on these logs, as GitHub does: bash -e."""
     for name, text in logs.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
-    script = textwrap.dedent(step("live-evals.yml", "Summarise").split("run: |\n", 1)[1])
     summary = tmp_path / "summary.md"
-    out = subprocess.run(
-        ["bash", "-e", "-c", script],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary), "JUDGE_MODELS": judge_models},
-    )
-    assert out.returncode == 0, out.stderr
+    run_step("Summarise", tmp_path, GITHUB_STEP_SUMMARY=str(summary), JUDGE_MODELS=judge_models)
     return summary.read_text(encoding="utf-8")
 
 
@@ -246,6 +301,12 @@ def summarise(tmp_path: Path, logs: dict[str, str], judge_models: str) -> str:
 def test_the_summary_says_when_a_missing_judge_skipped_its_tier(tmp_path: Path, judge_models: str, said: bool) -> None:
     text = summarise(tmp_path, {"deterministic.log": ""}, judge_models)
     assert ("Not run: the judge model check failed" in text) is said
+
+
+def test_the_summary_shows_the_whole_triage_report(tmp_path: Path) -> None:
+    report = ["==== groundtruth run report ====", *(f"line {i}" for i in range(60)), "== 1 failed, 59 passed =="]
+    text = summarise(tmp_path, {"deterministic.log": "", "triage.log": "\n".join(report) + "\n"}, "success")
+    assert "### Triage classification" in text and "line 59" in text
 
 
 # A suite cut off by its time limit prints no result line. The summary step

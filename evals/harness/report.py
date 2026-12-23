@@ -27,6 +27,7 @@ class CaseResult:
     message: str | None = None
     served_model: str | None = None
     scores: dict[str, Any] | None = None  # judge tier: one score per metric, unsupported claims, judge_model
+    triage: dict[str, Any] | None = None  # triage tier: label, answer, reply, and what the reply claims
     attempts: int = 1  # how many times the case ran (GROUNDTRUTH_EVAL_REPEATS)
     passes: int | None = None  # scored attempts that passed; None on a single-attempt run
     scored: int | None = None  # attempts that were scored, not throttled or unavailable; None as above
@@ -44,6 +45,7 @@ class Report:
     prompt_hash: str | None  # from /api/health: changes when the system prompts or the grounding block change
     cases: list[CaseResult]
     stopped_early: str | None = None  # why the tier left cases unrun, when the provider was down
+    classification: dict[str, Any] | None = None  # triage tier: the metrics from classification.py
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)
     totals: dict[str, Any] = field(default_factory=dict)
 
@@ -249,6 +251,17 @@ def compute_delta(previous: dict[str, Any], current: dict[str, Any]) -> dict[str
         after = rate(current["categories"].get(cat))
         categories[cat] = {"before": before, "after": after, "change": _change(before, after)}
 
+    def metrics(report: dict[str, Any]) -> dict[str, float | None]:
+        c = report.get("classification")
+        if not c:
+            return {}
+        return {
+            "macro F1": c["macro_f1"],
+            "route accuracy": c["route_to"]["accuracy"],
+            "severity accuracy": c["severity"]["accuracy"],
+        }
+
+    measured_before, measured_after = metrics(previous), metrics(current)
     before_total = rate(previous["totals"])
     after_total = rate(current["totals"])
     return {
@@ -262,6 +275,11 @@ def compute_delta(previous: dict[str, Any], current: dict[str, Any]) -> dict[str
         "removed": removed,
         "overall": {"before": before_total, "after": after_total, "change": _change(before_total, after_total)},
         "categories": categories,
+        "classification": {
+            name: {"before": before, "after": after, "change": _change(before, after)}
+            for name, after in measured_after.items()
+            for before in [measured_before.get(name)]
+        },
     }
 
 
@@ -306,8 +324,11 @@ def format_report(report: dict[str, Any], path: Path) -> list[str]:
         lines.append(f"commit: {commit} · prompt: {report.get('prompt_hash') or 'unknown'}")
     if report.get("stopped_early"):
         lines.append(f"stopped early: {report['stopped_early']}")
-    for cat, s in report["categories"].items():
-        lines.append(f"  {cat:<13} {s['passed']}/{s['scored']:<3} {_pct(s['pass_rate'])}")
+    if report.get("classification"):
+        lines += format_classification(report["classification"])
+    else:
+        for cat, s in report["categories"].items():
+            lines.append(f"  {cat:<13} {s['passed']}/{s['scored']:<3} {_pct(s['pass_rate'])}")
     unstable = unstable_cases(report["cases"])
     if unstable:
         lines.append("unstable: " + ", ".join(unstable))
@@ -315,6 +336,37 @@ def format_report(report: dict[str, Any], path: Path) -> list[str]:
         if counts:
             lines.append(f"{label}: " + ", ".join(f"{m} ×{n}" for m, n in counts.items()))
     return lines
+
+
+def format_classification(c: dict[str, Any]) -> list[str]:
+    """The triage tier's metrics, with the counts behind every rate."""
+
+    def share(value: float | None, part: int, whole: int) -> str:
+        return f"{_pct(value)} ({part}/{whole})"
+
+    lines = [f"answered: {c['answered']} of {c['tickets']} tickets"]
+    if not c["answered"]:
+        return lines
+    lines.append("  category         precision       recall          F1")
+    for name, s in c["categories"].items():
+        precision = share(s["precision"], s["correct"], s["answers"])
+        recall = share(s["recall"], s["correct"], s["tickets"])
+        lines.append(f"  {name:<15}  {precision:<14}  {recall:<14}  {_f1(s['f1'])}")
+    route, severity = (share(c[f]["accuracy"], c[f]["correct"], c[f]["scored"]) for f in ("route_to", "severity"))
+    lines.append(f"macro F1: {_f1(c['macro_f1'])} · route: {route} · severity: {severity}")
+    lines.append("confusion (rows are labels, columns are answers):")
+    lines.append(" " * 17 + "".join(f"  {name}" for name in c["confusion"]))
+    for name, row in c["confusion"].items():
+        lines.append(f"  {name:<15}" + "".join(f"  {n:>{len(answer)}}" for answer, n in row.items()))
+    for field_name, label in (("category", "category"), ("route_to", "route"), ("severity", "severity")):
+        if c["misses"][field_name]:
+            lines.append(f"wrong {label}: " + ", ".join(c["misses"][field_name]))
+    lines.append(f"replies that claim an action or an undocumented time: {c['claiming']} of {c['answered']}")
+    return lines + [f"  {claim}" for claim in c["claims"]]
+
+
+def _f1(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.2f}"
 
 
 def served_models(cases: list[dict[str, Any]]) -> dict[str, int]:
@@ -363,6 +415,12 @@ def format_delta(delta: dict[str, Any] | None, previous_path: Path | None) -> li
     for cat, c in delta["categories"].items():
         if c["change"]:
             lines.append(f"  {cat}: {_pct(c['before'])} -> {_pct(c['after'])}{_signed(c['change'])}")
+    for name, c in (delta.get("classification") or {}).items():
+        if name == "macro F1":
+            change = "" if c["change"] is None else f" ({c['change']:+.2f})" if c["change"] else " (0.00)"
+            lines.append(f"  {name}: {_f1(c['before'])} -> {_f1(c['after'])}{change}")
+        else:
+            lines.append(f"  {name}: {_pct(c['before'])} -> {_pct(c['after'])}{_signed(c['change'])}")
     return lines
 
 

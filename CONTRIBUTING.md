@@ -43,6 +43,7 @@ The judge tier (`pnpm evals:judge`) needs a key and a running live app; it is no
 - Harness code: `evals/harness/`; suites in `evals/suites/`; harness unit tests in `evals/tests/`.
 - A new golden case goes in `evals/dataset.jsonl` with a `why` line, and `pnpm evals:validate` must still pass (six cases per category).
 - `evals/heldout.jsonl` is never used to tune the prompt or the facts; see "Held-out set" in `evals/README.md`.
+- A label in `evals/triage_labels.jsonl` follows the field guidance in `lib/prompts.ts`. A live answer that disagrees is not a reason to change it; see "Triage as a classifier" in `evals/README.md`.
 
 ## Pull requests
 

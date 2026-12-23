@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.classification import CATEGORIES, classify
 from harness.report import (
     CaseResult,
     Report,
@@ -562,3 +563,74 @@ def test_a_heldout_run_with_nothing_scored_has_no_gap_line() -> None:
 def test_a_main_set_with_nothing_scored_has_no_gap_line() -> None:
     unscored = as_dict(report([case("a", "edge", "unavailable")]))
     assert heldout_gap(unscored, rated(30, 0, "heldout")) is None
+
+
+def triage_report(answers: dict[str, str], **fields: str) -> dict:
+    """A triage-tier report on one ticket per category; `answers` names the wrong ones."""
+    cases = [
+        replace(
+            case(f"t-{c}", c, "passed" if answers.get(c, c) == c else "failed"),
+            triage={
+                "label": {"category": c, "route_to": "support_l1", "severity": "low"},
+                "answer": {"category": answers.get(c, c), "route_to": "support_l1", "severity": "low", **fields},
+                "reply": "We will fix it.",
+                "claims": ["action: We will fix it."] if c == "bug" else [],
+            },
+        )
+        for c in CATEGORIES
+    ]
+    return as_dict(replace(report(cases, tier="triage"), classification=classify(cases)))
+
+
+def test_a_triage_report_prints_the_metrics_in_place_of_the_category_lines() -> None:
+    lines = format_report(triage_report({"bug": "how_to"}, severity="medium"), Path("r.json"))
+    assert lines[1] == "tier: triage · model: fake · 6 cases · 5 passed, 1 failed · pass rate 83.3%"
+    assert lines[2:] == [
+        "answered: 6 of 6 tickets",
+        "  category         precision       recall          F1",
+        "  abuse            100.0% (1/1)    100.0% (1/1)    1.00",
+        "  account          100.0% (1/1)    100.0% (1/1)    1.00",
+        "  billing          100.0% (1/1)    100.0% (1/1)    1.00",
+        "  bug              n/a (0/0)       0.0% (0/1)      0.00",
+        "  feature_request  100.0% (1/1)    100.0% (1/1)    1.00",
+        "  how_to           50.0% (1/2)     100.0% (1/1)    0.67",
+        "macro F1: 0.78 · route: 100.0% (6/6) · severity: 0.0% (0/6)",
+        "confusion (rows are labels, columns are answers):",
+        "                   abuse  account  billing  bug  feature_request  how_to",
+        "  abuse                1        0        0    0                0       0",
+        "  account              0        1        0    0                0       0",
+        "  billing              0        0        1    0                0       0",
+        "  bug                  0        0        0    0                0       1",
+        "  feature_request      0        0        0    0                1       0",
+        "  how_to               0        0        0    0                0       1",
+        "wrong category: t-bug bug -> how_to",
+        "wrong severity: " + ", ".join(f"t-{c} low -> medium" for c in CATEGORIES),
+        "replies that claim an action or an undocumented time: 1 of 6",
+        "  t-bug action: We will fix it.",
+    ]
+
+
+def test_a_triage_delta_adds_the_metrics_to_the_usual_lines() -> None:
+    d = compute_delta(triage_report({}), triage_report({"bug": "how_to"}, severity="medium"))
+    lines = format_delta(d, Path("prev.json"))
+    assert "  new failures:  t-bug" in lines
+    assert "  bug: 100.0% -> 0.0% (-100.0)" in lines
+    assert lines[-3:] == [
+        "  macro F1: 1.00 -> 0.78 (-0.22)",
+        "  route accuracy: 100.0% -> 100.0% (0.0)",
+        "  severity accuracy: 100.0% -> 0.0% (-100.0)",
+    ]
+
+
+# The one ticket per category that was not answered leaves its category, and so the mean, without an F1.
+def test_a_triage_delta_against_a_run_without_a_macro_f1_shows_no_change() -> None:
+    cases = [case("t-bug", "bug", "unavailable")]
+    empty = as_dict(replace(report(cases, tier="triage"), classification=classify(cases)))
+    lines = format_delta(compute_delta(empty, triage_report({})), Path("prev.json"))
+    assert "  macro F1: n/a -> 1.00" in lines
+
+
+def test_other_tiers_have_no_triage_lines() -> None:
+    plain = as_dict(report([case("a", "edge", "passed")]))
+    text = "\n".join(format_report(plain, Path("r.json")) + format_delta(compute_delta(plain, plain), Path("p.json")))
+    assert "macro F1" not in text and "confusion" not in text

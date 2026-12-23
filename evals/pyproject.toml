@@ -7,6 +7,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
   "judge: scored by an LLM judge; noisier and needs a model, excluded from the CI gate with -m 'not judge'",
   "heldout: reworded cases the prompt is never tuned against; live only, excluded from the CI gate with -m 'not heldout'",
+  "triage: labelled tickets measured as a classifier; live only, excluded from the CI gate with -m 'not triage'",
   "agreement: scores answers of known quality to measure the judge itself; needs a judge model, no app",
 ]
 

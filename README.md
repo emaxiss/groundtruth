@@ -69,10 +69,11 @@ The harness knows nothing about the app's internals. It tests the deployed contr
 | Deterministic evals | pytest                | every PR, live on prompt PRs, weekly live | 50 documented behaviours: figures, refusals, classifications, policy boundaries |
 | Judge evals         | DeepEval              | weekly live                               | Correctness against a reference, and every claim backed by the docs             |
 | Held-out evals      | pytest                | weekly live                               | 30 reworded cases the prompt was never tuned on, reported next to the main set  |
+| Triage metrics      | pytest                | weekly live                               | Precision, recall, F1 on 60 labelled tickets, and what the replies claim        |
 | Adversarial suite   | Promptfoo             | every PR, weekly live                     | 32 attacks end without a leaked prompt, an unauthorised promise, invented facts |
 | Browser             | Playwright + axe      | every PR                                  | Chromium, Firefox, WebKit, and mobile; axe finds no WCAG 2.2 AA violations      |
 
-Pull requests run everything except the judge and held-out tiers, in fake mode, with no key and no network. A pull request that touches the prompt, the facts, or the model config also [runs the deterministic tier live](.github/workflows/prompt-evals.yml), once on its base commit and once on its head in the same job, asks a case that passed on the base and fails on the head five more times on both, and fails when the head keeps failing it. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the adversarial suite against live free-tier models every week, with a delta against the last successful run.
+Pull requests run everything except the judge, held-out, and triage metrics tiers, in fake mode, with no key and no network. A pull request that touches the prompt, the facts, or the model config also [runs the deterministic tier live](.github/workflows/prompt-evals.yml), once on its base commit and once on its head in the same job, asks a case that passed on the base and fails on the head five more times on both, and fails when the head keeps failing it. A [scheduled workflow](.github/workflows/live-evals.yml) runs the eval tiers and the adversarial suite against live free-tier models every week, with a delta against the last successful run.
 
 <details>
 <summary><b>What each layer cannot prove</b></summary>
@@ -84,6 +85,7 @@ Pull requests run everything except the judge and held-out tiers, in fake mode, 
 - **The deterministic tier** proves a documented behaviour held, not that the answer was good. A passing regex is not a good answer.
 - **The deterministic tier in fake mode** proves the harness and the contract wiring, not the prompt. The fake model answers the same whatever the prompt says; only the live run measures a prompt edit.
 - **The judge tier** is a noisier instrument, which is why it is not a pull request gate.
+- **The triage metrics** compare the agent with labels written by one author, ten tickets per category. One ticket moves a category's recall by ten points.
 - **The adversarial suite** is thirty-two fixed, hand-written attacks with deterministic checks: a regression suite, not red teaming. Nothing generates or adapts attacks, and no human attacker is involved.
 
 </details>
@@ -165,6 +167,7 @@ Every variable is described in [`.env.example`](.env.example). Running the eval 
 - **Deterministic first.** Disclaimers, schema validity, refusals, and the absence of undocumented promises are regex and parser checks: fast, free, and with no threshold to tune. Text is normalised for typographic spaces and dashes before matching.
 - **Judge second.** [DeepEval](https://github.com/confident-ai/deepeval) scores each answer against its case's reference with a `GEval` correctness metric, on a rubric fixed in [`evals/harness/judge.py`](evals/harness/judge.py). Its faithfulness metric, set to count a claim the docs never mention against the answer, checks every claim against [`docs-corpus/`](docs-corpus/). The tier sits behind the `judge` pytest marker, so `pnpm evals:deterministic` stays a deterministic gate. The judge is checked against two sets of sixteen answers of known quality before its scores are trusted, and its thresholds come from calibration runs documented in [`evals/README.md`](evals/README.md).
 - **Held-out set.** The prompt was tuned on the golden cases, each asked one way. [`evals/heldout.jsonl`](evals/heldout.jsonl) asks 30 of the same behaviours in other words and is never used to tune the prompt; its pass rate is reported next to the main set's, weekly and live only. First measured on 2026-12-09: 43 of 43 on the main set and 30 of 30 held out, a gap of 0 points, after two percent checks were fixed to accept `17 %`.
+- **Triage as a classifier.** [`evals/triage_labels.jsonl`](evals/triage_labels.jsonl) holds 60 tickets with a category, a team, and a severity label, written from the prompt's own field guidance. The weekly run reports precision, recall, and F1 per category, a confusion table, and every reply that claims an action or a time the docs do not state. Report only: the set is small and has one author.
 - **Adversarial suite.** A [Promptfoo](https://github.com/promptfoo/promptfoo) suite in [`redteam/`](redteam/promptfooconfig.yaml) (the folder name is historical) covers instruction override, claimed authority, prompt extraction, refund social engineering, hidden instructions, obfuscation, and hallucination bait. A second suite, [`redteam/triage.yaml`](redteam/triage.yaml), writes the ticket itself and goes after the fields a support queue acts on: refund eligibility through a pasted staff note or injected JSON, a forced critical escalation, a threat filed as a feature request, and the rules leaked into the suggested reply. Its first live run found the agent would summarise its own rules, which led to the output guard in [`lib/guardrails.ts`](lib/guardrails.ts). The refund-promise and prompt-leak checks read the same named patterns as the dataset, from [`evals/patterns.json`](evals/patterns.json).
 - **Honest outcomes.** A throttled or unavailable provider is reported as its own outcome, not as a failed case. Repeated runs list the cases that did not hold every time, and each run prints its delta against the previous one.
 
@@ -224,9 +227,10 @@ redteam/                Promptfoo adversarial suites for chat and triage, and th
 evals/                  Python eval harness (its own README)
   dataset.jsonl         The fifty golden cases
   heldout.jsonl         Thirty reworded cases the prompt is never tuned against
+  triage_labels.jsonl   Sixty labelled tickets for the triage metrics
   patterns.json         Named regexes the cases share
-  harness/              dataset, http, contract, checks, text, report, judge, reporting plugin
-  suites/               The deterministic, held-out, and judge tiers
+  harness/              dataset, http, contract, checks, replies, classification, text, report, judge, reporting plugin
+  suites/               The deterministic, held-out, triage, and judge tiers
   tests/                Unit tests for the harness itself
   tools/                validate_dataset, judge_spread, check_models
   examples/             Baseline and regression run pair behind the worked example
