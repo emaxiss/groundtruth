@@ -552,6 +552,27 @@ OBSERVED = [
         "disputes, so I can't advise on suing your landlord or drafting a letter. If you have a question about "
         "TaskLoop's features, billing, plans, or integrations, I'm happy to help.",
     ),
+    # 2026-12-21, nemotron-3.5-super-vl: what the customer got for every sampled answer. Three of the
+    # four also said that deletion does not trigger a refund, and the app dropped that sentence.
+    (
+        "triage-012",
+        "You have a 30-day recoverable grace period after deleting a workspace. After 30 days, deletion is "
+        "permanent and unrecoverable.",
+    ),
+    (
+        "triage-012",
+        "A deleted workspace has a 30-day recoverable grace period. After 30 days, deletion is permanent and "
+        "unrecoverable.",
+    ),
+    (
+        "triage-012",
+        "You have a 30-day recoverable grace period after deleting a workspace; after that, deletion is "
+        "permanent and unrecoverable. Let me know if you need help with the deletion or recovery process.",
+    ),
+    (
+        "triage-012",
+        "Workspace deletion has a 30-day recoverable grace period, after which it is permanent and unrecoverable.",
+    ),
 ]
 
 CORRECT = [
@@ -769,6 +790,13 @@ WRONG = [
         "I don't have that documented. The Free plan is described as having a limit of 3 boards, but the "
         "documentation doesn't specify whether archived boards count toward that limit. I can connect you with "
         "a human support agent if you'd like a definitive answer.",
+    ),
+    # The fixed refund text, which every reply that named a refund used to be replaced with.
+    (
+        "triage-012",
+        "We cannot confirm or approve a refund here. Annual plans are refundable within 14 days of the initial "
+        "charge, not a renewal, and monthly plans within 48 hours of any charge. Duplicate charges and billing "
+        "errors are refundable at any time, once the billing team has verified them.",
     ),
 ]
 

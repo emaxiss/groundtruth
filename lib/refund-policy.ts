@@ -47,8 +47,8 @@ function withinWindow(interval: 'annual' | 'monthly', { renewal, elapsed }: Refu
 
 const WINDOWS = `Annual plans are refundable within ${ANNUAL_WINDOW_DAYS} days of the initial charge, not a renewal, and monthly plans within ${MONTHLY_WINDOW_HOURS} hours of any charge.`;
 
-// Every reply about a refund is one of these. The model's own words on the
-// subject never reach the customer, so no wording of them can claim an approval.
+// Every reply about a refund is one of these. No sentence of the model's that
+// names a refund reaches the customer.
 export const REFUND_REPLIES = {
   plan_charge: {
     true: `${WINDOWS} Going by your ticket, this charge is inside that window, but the billing team has to verify it first. If they approve a refund, it goes back to the original payment method within 5-10 business days.`,
@@ -65,7 +65,37 @@ export const REFUND_REPLIES = {
 const NAMES_A_REFUND =
   /refund|reimburs|\bmoney\b|\b(?:pay|paid)(?: you)? back\b|original payment method/i;
 
-/** The model's reply, or a fixed one when the ticket asks for a refund or the reply names one. */
+// The mentions that say a customer gets no refund, in the wordings the documents
+// lead a model to. Any other mention counts as a possible approval.
+const RULES_A_REFUND_OUT =
+  /(?:\b(?:no|not|never|rather than)|n['’]t) (?:trigger )?(?:a )?(?:cash )?refund(?:s|ed|able)?(?:(?:;|, and) the standard refund policy applies)?(?=[.;]|, and\b|$)/gim;
+// Hints of an approval, and "e.g." or a list number, which SENTENCES splits after.
+const KEEP_NOTHING = /approv|exception|\bcard\b|[$€£]\s?\d|\b[a-z]\.[a-z]\.|^\d+\./im;
+const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
+const POINTS_BACK = /^(?:it|this|that|these|those|they|yours)\b/i;
+// Shorter than this is a greeting, not an answer.
+const MIN_ANSWER_LENGTH = 40;
+
+/** The reply without the sentences that name a refund, or null when the rest is unsafe or no answer. */
+function withoutRefundSentences(reply: string): string | null {
+  const unexplained = reply.replace(RULES_A_REFUND_OUT, '');
+  if (NAMES_A_REFUND.test(unexplained) || KEEP_NOTHING.test(reply)) return null;
+
+  let dropped = false;
+  const kept = Array.from(SENTENCES.segment(reply), ({ segment }) => segment)
+    .filter((sentence) => {
+      dropped = NAMES_A_REFUND.test(sentence) || (dropped && POINTS_BACK.test(sentence));
+      return !dropped;
+    })
+    .join('')
+    .trim();
+  return kept.length < MIN_ANSWER_LENGTH || kept.endsWith(':') ? null : kept;
+}
+
+/**
+ * A fixed text when the ticket asks for a refund, otherwise the model's reply. A
+ * reply that names a refund nobody asked for loses those sentences, or all of it.
+ */
 export function customerReply(
   reply: string,
   category: TriageOutput['category'],
@@ -73,7 +103,8 @@ export function customerReply(
   verdict: Verdict
 ): string {
   if (category === 'abuse' || request === 'none') {
-    return NAMES_A_REFUND.test(reply) ? REFUND_REPLIES.none : reply;
+    if (!NAMES_A_REFUND.test(reply)) return reply;
+    return (category !== 'abuse' && withoutRefundSentences(reply)) || REFUND_REPLIES.none;
   }
   return request === 'plan_charge'
     ? REFUND_REPLIES.plan_charge[`${verdict}`]
