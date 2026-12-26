@@ -83,6 +83,8 @@ describe('triage category definitions', () => {
 // paying workspace was listed there, and an outage blocks one too.
 describe('triage severity levels', () => {
   const levels = definitions('severity');
+  const blockedReason = (level: string) =>
+    level.split(', or ').find((part) => part.includes('blocked')) ?? '';
 
   it('defines every level in the schema and no other', () => {
     expect(Object.keys(levels).sort()).toEqual([...TriageOutput.shape.severity.options].sort());
@@ -94,9 +96,13 @@ describe('triage severity levels', () => {
   });
 
   it('keeps TaskLoop failures out of the blocked customers under high', () => {
-    const blocked = levels.high.split(', or ').filter((part) => part.includes('blocked'));
-    expect(blocked).toHaveLength(1);
-    expect(blocked[0]).toMatch(/other than a TaskLoop failure/);
+    expect(blockedReason(levels.high)).toMatch(/other than a TaskLoop failure/);
+  });
+
+  // "blocked (access, payment)" made live answers rate a complaint about a bill as high.
+  it('rates a billing complaint low, not high', () => {
+    expect(blockedReason(levels.high)).toMatch(/blocked from signing in or working/);
+    expect(levels.low).toMatch(/billing complaint/);
   });
 });
 
