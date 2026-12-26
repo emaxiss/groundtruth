@@ -264,7 +264,7 @@ Each ticket is asked once. It passes when its category is right, so the pass rat
 
 How it is counted, in `harness/classification.py`:
 
-- **Two accepted values.** Fifteen labels list two values for a field, where the guidance in `lib/prompts.ts` allows both; three of those are categories. Either value is correct. For the category, a correct answer counts under the first listed value and a wrong one is a miss of the first, so every category keeps its sixteen tickets whichever accepted value the model picks.
+- **Two accepted values.** Sixteen labels list two values for a field, where the guidance in `lib/prompts.ts` allows both; five of those are categories. Either value is correct. For the category, a correct answer counts under the first listed value and a wrong one is a miss of the first, so every category keeps its sixteen tickets whichever accepted value the model picks.
 - **No answer.** A ticket that was throttled, unavailable, or never reached is counted on the `answered:` line and left out of every figure. The app also answers 502 when the model twice returns JSON that does not fit the schema, so that shows up here as unavailable, not as a wrong label.
 - **Empty denominators.** Precision is `n/a` for a category the model never answered; its F1 is then 0, because its tickets were all missed. With no answered ticket in a category, recall and F1 are `n/a`, and so is macro F1: a mean over fewer than six categories would not compare with another week's.
 - **Team and severity** are plain accuracy, scored on every answered ticket even when the category is wrong.
