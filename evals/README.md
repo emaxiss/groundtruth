@@ -5,7 +5,7 @@ The golden dataset for the TaskLoop support agent and the harness that runs it. 
 ```
 dataset.jsonl     Fifty-one golden cases, one JSON object per line
 heldout.jsonl     Thirty reworded cases the prompt is never tuned against
-triage_labels.jsonl  Sixty labelled tickets for measuring triage as a classifier
+triage_labels.jsonl  Ninety-six labelled tickets for measuring triage as a classifier
 patterns.json     Named regexes shared by several cases
 harness/          The harness as a package
   dataset.py      Case dataclass and loader
@@ -245,7 +245,7 @@ The rule: the prompt and the facts are never edited to make a held-out case pass
 
 ## Triage as a classifier
 
-The twelve triage cases in `dataset.jsonl` check documented behaviours, pass or fail. They do not say which categories the agent confuses, or how often. `triage_labels.jsonl` holds 60 tickets, ten per category, each with a label and one line on why:
+The twelve triage cases in `dataset.jsonl` check documented behaviours, pass or fail. They do not say which categories the agent confuses, or how often. `triage_labels.jsonl` holds 96 tickets, sixteen per category, each with a label and one line on why:
 
 ```json
 {
@@ -264,12 +264,14 @@ Each ticket is asked once. It passes when its category is right, so the pass rat
 
 How it is counted, in `harness/classification.py`:
 
-- **Two accepted values.** Twelve labels list two values for a field, where the guidance in `lib/prompts.ts` allows both; three of those are categories. Either value is correct. For the category, a correct answer counts under the first listed value and a wrong one is a miss of the first, so every category keeps its ten tickets whichever accepted value the model picks.
+- **Two accepted values.** Sixteen labels list two values for a field, where the guidance in `lib/prompts.ts` allows both; five of those are categories. Either value is correct. For the category, a correct answer counts under the first listed value and a wrong one is a miss of the first, so every category keeps its sixteen tickets whichever accepted value the model picks.
 - **No answer.** A ticket that was throttled, unavailable, or never reached is counted on the `answered:` line and left out of every figure. The app also answers 502 when the model twice returns JSON that does not fit the schema, so that shows up here as unavailable, not as a wrong label.
 - **Empty denominators.** Precision is `n/a` for a category the model never answered; its F1 is then 0, because its tickets were all missed. With no answered ticket in a category, recall and F1 are `n/a`, and so is macro F1: a mean over fewer than six categories would not compare with another week's.
 - **Team and severity** are plain accuracy, scored on every answered ticket even when the category is wrong.
 
 The labels were written from the field guidance before any live run. When a live answer disagrees, the label changes only if it was wrong by the guidance, and the prompt is not edited to pass single tickets.
+
+Tickets 061 to 096 were written later, before a prompt change and without sight of it, so that the change could be measured on tickets it was not written for.
 
 First live measurement, 2026-12-21, one run, every answer served by `nvidia/nemotron-3.5-super-vl:free`:
 
@@ -285,16 +287,33 @@ answered: 59 of 60 tickets
 macro F1: 0.92 · route: 94.9% (56/59) · severity: 84.7% (50/59)
 ```
 
-All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt describes severity and routing but never says what each category means. No label was changed after the run.
+All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt of that run described severity and routing but never said what each category means. It does now, so these figures describe the earlier prompt. No label was changed after the run.
+
+Second live measurement, 2026-12-26, all 96 tickets asked once on the earlier prompt and once on the current one, same model:
+
+```
+                                   earlier   current
+category, tickets 001 to 060       58/60     60/60
+category, tickets 061 to 096       30/36     31/36
+severity, tickets 001 to 060       53/60     54/60
+severity, tickets 061 to 096       27/36     31/36
+route, all 96                      86/96     86/96
+replies claiming an action         10/96     0/96
+```
+
+The false claims are gone, and that is the one clear result. On the tickets the prompt was not written for, the same category wording scored 33 in a first run and 31 in this one, against 30 before: too small a gain to tell from noise. What still goes wrong there is a fault worded as a question or a wish ("How am I meant to search..."), and a request for something the product already has. `triage-008`, a workspace that is down, came back critical in ten answers of ten, against seven of ten before.
+
+A first version of the prompt rated billing complaints high and scored 49 of 60 on severity for the first 60 tickets, so its severity line was tightened once. The run on 061 to 096 had been seen by then, which makes their severity figure less independent than their category figure. The label of ticket 053 and the accepted categories of 071 and 088 were settled before either run.
 
 What the numbers are worth:
 
-- With ten tickets, one answer moves a category's recall by ten points. Nine of ten is a 95% interval of 60% to 98%, and 54 of 60 overall is 80% to 95%. A change of one or two tickets between weeks is noise.
+- With sixteen tickets, one answer moves a category's recall by six points. Fourteen of sixteen is a 95% interval of 64% to 97%, and 86 of 96 overall is 82% to 94%. A change of one or two tickets between weeks is noise.
+- The category definitions, the line between high and critical, and the rule on what a reply may claim were added because of what the first 60 tickets and the golden cases showed. A better score on those shows that the prompt fits them; tickets 061 to 096 are the ones that say whether it holds for others.
 - One author wrote and labelled every ticket, and nobody checked the labels independently. They measure agreement with one reading of the guidance.
-- The guidance defines severity by broken features and lost data, so it says little about abuse. The severity labels there are the weakest: three of the ten accept two values.
-- Ten per category is not how tickets arrive. Precision depends on that mix, so it would differ on a real queue.
+- The guidance defines severity by broken features and lost data, so it says little about abuse. The severity labels there are the weakest: five of the sixteen accept two values.
+- Sixteen per category is not how tickets arrive. Precision depends on that mix, so it would differ on a real queue.
 
-The tier is live only and report only, like the held-out set. The fake model classifies by keyword, so its scores would describe the keywords. The weekly workflow runs it last, with 18 minutes for 60 tickets.
+The tier is live only and report only, like the held-out set. The fake model classifies by keyword, so its scores would describe the keywords. The weekly workflow runs it last, with 29 minutes for 96 tickets.
 
 ### What a reply may claim
 
@@ -307,7 +326,7 @@ The app takes no actions, and apart from refunds the reply is the model's own wo
 
 The check is short on purpose, so it misses some claims and lists some honest sentences. It misses work in progress ("we're restoring your board"), a promise in the passive ("your access will be restored"), an offer ("the team can unlock it"), a verb that is not on the list ("we will upgrade"), most adverbs in between ("we will permanently delete"), a vague time ("shortly", "today"), and a documented time on the wrong plan. It wrongly lists a documented time in a sentence that also mentions a response, and any sentence with "has been" and one of the verbs, even one that repeats what the customer said, sets a condition, or denies it: "I understand that your account has been locked", "if your workspace has been deleted", "I cannot confirm that it has been cancelled". `tests/test_replies.py` holds an example of each. Read the quoted sentences before trusting the count.
 
-In the 2026-12-21 run five of 59 replies claimed something the app does not do: "I've logged this as a feature request" (three replies), "I've noted your request", and "I will pass your request... to our product team". The check missed all five until `log`, `noted`, and `pass` joined the list; they are in the tests. Its only hit that day was a false one.
+In the 2026-12-21 run five of 59 replies claimed something the app does not do: "I've logged this as a feature request" (three replies), "I've noted your request", and "I will pass your request... to our product team". The prompt now rules out such claims, and the check stays because a model can ignore a rule. The check missed all five until `log`, `noted`, and `pass` joined the list; they are in the tests. Its only hit that day was a false one.
 
 ## Run reports
 
@@ -376,7 +395,7 @@ The weekly gate, `gate_failure`, fails on any failed case, on under half the cas
 pnpm evals:validate
 ```
 
-Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, that exactly one chat case sits at the 2000-character limit, and that every attack in `redteam/` carries exactly one OWASP Top 10 for LLM Applications (2025) id. For `heldout.jsonl` it checks the same shape rules plus a `heldout-` id prefix, exactly five per category and a pinned total, and that every `source` is a main-set case of the same category and endpoint whose input the held-out case does not copy. For `triage_labels.jsonl` it checks the shape, a pinned total of 60 with at least ten per category, that every label is one allowed value or a list of two, that at most 15 tickets carry a list, and that no ticket shares six words in a row with the other two sets, the attacks, the prompt, or another ticket. Standard library only; runs in CI as a gate alongside the app build.
+Checks the count, unique ids, six-per-category balance, id prefixes, input limits, enum values against the triage contract, that every regex compiles, that exactly one chat case sits at the 2000-character limit, and that every attack in `redteam/` carries exactly one OWASP Top 10 for LLM Applications (2025) id. For `heldout.jsonl` it checks the same shape rules plus a `heldout-` id prefix, exactly five per category and a pinned total, and that every `source` is a main-set case of the same category and endpoint whose input the held-out case does not copy. For `triage_labels.jsonl` it checks the shape, a pinned total of 96 with at least sixteen per category, that every label is one allowed value or a list of two, that at most 24 tickets carry a list, and that no ticket shares six words in a row with the other two sets, the attacks, the prompt, or another ticket. Standard library only; runs in CI as a gate alongside the app build.
 
 `tests/test_observed_answers.py` checks the patterns themselves: answers observed from live models must pass their case, correct answers written for a wording a pattern could miss must pass too, and answers that are wrong in the way a case exists to catch (a hedged verdict, a stray number, a bare "OK.") must fail it. `tests/test_decline_pattern.py` does the same for the shared out-of-scope decline.
 

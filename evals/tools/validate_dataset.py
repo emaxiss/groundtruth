@@ -54,8 +54,8 @@ HELDOUT_PER_CATEGORY = 5
 HELDOUT_PREFIX = "heldout-"
 # The labelled tickets: a pinned total, a floor per category, and at most a
 # quarter with a two-value label, so lists cannot hide the hard ones.
-TRIAGE_TOTAL = 60
-TRIAGE_CATEGORY_MIN = 10
+TRIAGE_TOTAL = 96
+TRIAGE_CATEGORY_MIN = 16
 TRIAGE_LISTED_MAX = TRIAGE_TOTAL // 4
 # This many words in a row shared with another file is copied text.
 COPIED_WORDS = 6
