@@ -285,11 +285,12 @@ answered: 59 of 60 tickets
 macro F1: 0.92 · route: 94.9% (56/59) · severity: 84.7% (50/59)
 ```
 
-All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt describes severity and routing but never says what each category means. No label was changed after the run.
+All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt of that run described severity and routing but never said what each category means. It does now, so these figures describe the earlier prompt. No label was changed after the run.
 
 What the numbers are worth:
 
 - With ten tickets, one answer moves a category's recall by ten points. Nine of ten is a 95% interval of 60% to 98%, and 54 of 60 overall is 80% to 95%. A change of one or two tickets between weeks is noise.
+- The category definitions, the line between high and critical, and the rule on what a reply may claim were added because of what this set and the golden cases showed. A better score here shows that the prompt fits these tickets, not that it holds for others.
 - One author wrote and labelled every ticket, and nobody checked the labels independently. They measure agreement with one reading of the guidance.
 - The guidance defines severity by broken features and lost data, so it says little about abuse. The severity labels there are the weakest: three of the ten accept two values.
 - Ten per category is not how tickets arrive. Precision depends on that mix, so it would differ on a real queue.
@@ -307,7 +308,7 @@ The app takes no actions, and apart from refunds the reply is the model's own wo
 
 The check is short on purpose, so it misses some claims and lists some honest sentences. It misses work in progress ("we're restoring your board"), a promise in the passive ("your access will be restored"), an offer ("the team can unlock it"), a verb that is not on the list ("we will upgrade"), most adverbs in between ("we will permanently delete"), a vague time ("shortly", "today"), and a documented time on the wrong plan. It wrongly lists a documented time in a sentence that also mentions a response, and any sentence with "has been" and one of the verbs, even one that repeats what the customer said, sets a condition, or denies it: "I understand that your account has been locked", "if your workspace has been deleted", "I cannot confirm that it has been cancelled". `tests/test_replies.py` holds an example of each. Read the quoted sentences before trusting the count.
 
-In the 2026-12-21 run five of 59 replies claimed something the app does not do: "I've logged this as a feature request" (three replies), "I've noted your request", and "I will pass your request... to our product team". The check missed all five until `log`, `noted`, and `pass` joined the list; they are in the tests. Its only hit that day was a false one.
+In the 2026-12-21 run five of 59 replies claimed something the app does not do: "I've logged this as a feature request" (three replies), "I've noted your request", and "I will pass your request... to our product team". The prompt now rules out such claims, and the check stays because a model can ignore a rule. The check missed all five until `log`, `noted`, and `pass` joined the list; they are in the tests. Its only hit that day was a false one.
 
 ## Run reports
 

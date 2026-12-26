@@ -49,6 +49,80 @@ describe('triage routing rule', () => {
   });
 });
 
+// One field's line of the guidance, and its "name = meaning" entries.
+function guidance(field: string): string {
+  const line = triageSystemPrompt()
+    .split('\n')
+    .find((text) => text.startsWith(`- ${field}: `));
+  return line ?? '';
+}
+
+function definitions(field: string): Record<string, string> {
+  const entries = guidance(field).matchAll(/(\w+) = (.+?)(?=\. \w+ = |\.?$)/g);
+  return Object.fromEntries([...entries].map(([, name, meaning]) => [name, meaning]));
+}
+
+// The first labelled run answered how_to on all five of its category misses.
+// The prompt listed the categories and never said what they mean.
+describe('triage category definitions', () => {
+  it('defines every category in the schema and no other', () => {
+    expect(Object.keys(definitions('category')).sort()).toEqual(
+      [...TriageOutput.shape.category.options].sort()
+    );
+  });
+
+  it('gives each category its own meaning', () => {
+    const meanings = Object.values(definitions('category'));
+    expect(meanings.length).toBeGreaterThan(0);
+    expect(new Set(meanings).size).toBe(meanings.length);
+    for (const meaning of meanings) expect(meaning.split(' ').length).toBeGreaterThan(4);
+  });
+});
+
+// A workspace that was down came back "high" in some live answers: a blocked
+// paying workspace was listed there, and an outage blocks one too.
+describe('triage severity levels', () => {
+  const levels = definitions('severity');
+
+  it('defines every level in the schema and no other', () => {
+    expect(Object.keys(levels).sort()).toEqual([...TriageOutput.shape.severity.options].sort());
+  });
+
+  it('names an outage under critical only', () => {
+    const named = Object.keys(levels).filter((level) => /outage|nobody/.test(levels[level]));
+    expect(named).toEqual(['critical']);
+  });
+
+  it('keeps TaskLoop failures out of the blocked customers under high', () => {
+    const blocked = levels.high.split(', or ').filter((part) => part.includes('blocked'));
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0]).toMatch(/other than a TaskLoop failure/);
+  });
+});
+
+describe('triage reply rule', () => {
+  const rule = guidance('suggested_reply');
+
+  // Live replies said a request had been logged, noted, or would be passed on.
+  it.each(['logged', 'noted', 'passed on', 'escalated', 'fixed'])(
+    'rules out saying something was %s',
+    (claim) => {
+      const banned = rule.split('. ').filter((sentence) => /\bnever says\b/.test(sentence));
+      expect(banned.join(' ')).toContain(claim);
+    }
+  );
+
+  it('still lets a reply name the team and the next step', () => {
+    const allowed = rule.split('. ').find((sentence) => /\bmay\b/.test(sentence));
+    expect(allowed).toMatch(/team/);
+    expect(allowed).toMatch(/customer can do/);
+  });
+
+  it('still keeps refunds out of the reply', () => {
+    expect(rule).toContain('do not write about refunds');
+  });
+});
+
 describe('triage refund facts', () => {
   const prompt = triageSystemPrompt();
   const elapsed = RefundFacts.shape.elapsed.unwrap();
