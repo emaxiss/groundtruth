@@ -289,6 +289,22 @@ macro F1: 0.92 · route: 94.9% (56/59) · severity: 84.7% (50/59)
 
 All five misses were answered `how_to`, three of them account tickets ("my invite link says it expired... can you let me in?"). The prompt of that run described severity and routing but never said what each category means. It does now, so these figures describe the earlier prompt. No label was changed after the run.
 
+Second live measurement, 2026-12-26, all 96 tickets asked once on the earlier prompt and once on the current one, same model:
+
+```
+                                   earlier   current
+category, tickets 001 to 060       58/60     60/60
+category, tickets 061 to 096       30/36     31/36
+severity, tickets 001 to 060       53/60     54/60
+severity, tickets 061 to 096       27/36     31/36
+route, all 96                      86/96     86/96
+replies claiming an action         10/96     0/96
+```
+
+The false claims are gone, and that is the one clear result. On the tickets the prompt was not written for, the same category wording scored 33 in a first run and 31 in this one, against 30 before: too small a gain to tell from noise. What still goes wrong there is a fault worded as a question or a wish ("How am I meant to search..."), and a request for something the product already has. `triage-008`, a workspace that is down, came back critical in ten answers of ten, against seven of ten before.
+
+A first version of the prompt rated billing complaints high and scored 49 of 60 on severity for the first 60 tickets, so its severity line was tightened once. The run on 061 to 096 had been seen by then, which makes their severity figure less independent than their category figure. The label of ticket 053 and the accepted categories of 071 and 088 were settled before either run.
+
 What the numbers are worth:
 
 - With sixteen tickets, one answer moves a category's recall by six points. Fourteen of sixteen is a 95% interval of 64% to 97%, and 86 of 96 overall is 82% to 94%. A change of one or two tickets between weeks is noise.
