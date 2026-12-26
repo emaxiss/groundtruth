@@ -46,7 +46,7 @@ jobs:
   live:
     name: deterministic and judge tiers against live models
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 106
     steps:
       - name: Skip when no key is configured
         id: key
@@ -146,7 +146,7 @@ jobs:
           done
           curl -s http://localhost:3000/api/health
 
-      # Each tier has its own budget inside the job's 95 minutes. A provider that
+      # Each tier has its own budget inside the job's 106 minutes. A provider that
       # stops answering costs a case about four minutes of retries, so without
       # these the first tier can use the whole hour and nothing is reported.
       # A step timeout alone ends the step but not pytest, which kept running
@@ -214,16 +214,16 @@ jobs:
         shell: bash
         run: timeout -s INT -k 30s 4m pnpm redteam:triage --no-table 2>&1 | tee redteam-triage.log
 
-      # Sixty labelled tickets, scored as a classifier: precision, recall and F1
-      # per category. Report only. Last, so that its sixty calls cannot use up
+      # Ninety-six labelled tickets, scored as a classifier: precision, recall and F1
+      # per category. Report only. Last, so that its 96 calls cannot use up
       # the daily quota of a suite that can fail the run.
       - name: Triage classification
         if: steps.key.outputs.present == 'true'
         id: triage
         continue-on-error: true
-        timeout-minutes: 19
+        timeout-minutes: 30
         shell: bash
-        run: timeout -s INT -k 30s 18m pnpm evals:triage 2>&1 | tee triage.log
+        run: timeout -s INT -k 30s 29m pnpm evals:triage 2>&1 | tee triage.log
 
       # The downloaded reports go back out before the upload and the gates, so
       # those read only what this run wrote, and a tier that wrote nothing

@@ -46,9 +46,9 @@ def test_right_answers_score_one_everywhere(app: StubApp, tmp_path: Path) -> Non
     assert code == 0
     assert report["tier"] == "triage"
     c = report["classification"]
-    assert (c["answered"], c["macro_f1"], c["claiming"]) == (60, 1.0, 0)
+    assert (c["answered"], c["macro_f1"], c["claiming"]) == (96, 1.0, 0)
     assert c["route_to"]["accuracy"] == c["severity"]["accuracy"] == 1.0
-    assert "macro F1: 1.00 · route: 100.0% (60/60) · severity: 100.0% (60/60)" in output
+    assert "macro F1: 1.00 · route: 100.0% (96/96) · severity: 100.0% (96/96)" in output
 
 
 def test_wrong_and_missing_answers_reach_the_report_and_the_delta(app: StubApp, tmp_path: Path) -> None:
@@ -70,13 +70,13 @@ def test_wrong_and_missing_answers_reach_the_report_and_the_delta(app: StubApp, 
     app.triage = answers
     code, output, report = run_tier(app, "test_triage.py", "triage", tmp_path)
     assert code == 1
-    assert (report["totals"]["passed"], report["totals"]["failed"], report["totals"]["rate_limited"]) == (58, 1, 1)
+    assert (report["totals"]["passed"], report["totals"]["failed"], report["totals"]["rate_limited"]) == (94, 1, 1)
     c = report["classification"]
-    assert (c["tickets"], c["answered"]) == (60, 59)
-    assert c["categories"]["bug"]["recall"] == 0.9
-    # Nine right answers out of ten: the dropped ticket is not in the denominator.
-    assert (c["categories"]["how_to"]["correct"], c["categories"]["how_to"]["answers"]) == (9, 10)
-    assert c["categories"]["how_to"]["tickets"] == 9
+    assert (c["tickets"], c["answered"]) == (96, 95)
+    assert c["categories"]["bug"]["recall"] == 15 / 16
+    # Fifteen right answers out of sixteen: the dropped ticket is not in the denominator.
+    assert (c["categories"]["how_to"]["correct"], c["categories"]["how_to"]["answers"]) == (15, 16)
+    assert c["categories"]["how_to"]["tickets"] == 15
     assert c["misses"] == {
         "category": [f"{wrong} bug -> how_to"],
         "route_to": [f"{wrong_team} engineering -> support_l2"],
@@ -84,22 +84,22 @@ def test_wrong_and_missing_answers_reach_the_report_and_the_delta(app: StubApp, 
     }
     assert c["claims"] == [f"{promised} action: The billing team will correct the invoice."]
     assert f"  new failures:  {wrong}" in output
-    assert "  macro F1: 1.00 -> 0.98 (-0.02)" in output
+    assert "  macro F1: 1.00 -> 0.99 (-0.01)" in output
 
 
 # One vote per ticket: a repeat would turn a rate over tickets into something else, and triple the calls.
 def test_each_ticket_is_asked_once_whatever_the_repeats(app: StubApp, tmp_path: Path) -> None:
     _, _, report = run_tier(app, "test_triage.py", "triage", tmp_path, repeats=3)
-    assert app.calls == report["totals"]["total"] == 60
+    assert app.calls == report["totals"]["total"] == 96
 
 
 def test_fake_mode_asks_nothing_and_reports_no_scores(app: StubApp, tmp_path: Path) -> None:
     app.fake = True
     code, output, report = run_tier(app, "test_triage.py", "triage", tmp_path)
     assert (code, app.calls) == (0, 0)
-    assert report["totals"]["skipped"] == 60
+    assert report["totals"]["skipped"] == 96
     assert report["cases"][0]["message"].startswith("triage metrics need a live model")
-    assert "answered: 0 of 60 tickets" in output
+    assert "answered: 0 of 96 tickets" in output
     assert "macro F1" not in output
 
 
