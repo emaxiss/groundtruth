@@ -6,6 +6,7 @@ import subprocess
 from typing import Any
 
 import pytest
+from child import run_child
 
 from harness import config
 from harness.dataset import CASES, HELDOUT_CASES, TRIAGE_TICKETS, Case
@@ -30,7 +31,7 @@ def test_then_from_github(no_env: pytest.MonkeyPatch) -> None:
 
 
 def test_then_from_the_checkout(no_env: pytest.MonkeyPatch) -> None:
-    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    head = run_child(["git", "rev-parse", "HEAD"]).stdout.strip()
     assert config.commit() == head
 
 

@@ -168,6 +168,9 @@ jobs:
         shell: bash
         env:
           GROUNDTRUTH_API_KEY: ${{ secrets.GROUNDTRUTH_API_KEY }}
+          # The account allows 20 model requests a minute. A case makes up to six (three agent
+          # models, three judge calls) when none is retried, and takes longer than a minute.
+          GROUNDTRUTH_EVAL_CONCURRENCY: '3'
         run: timeout -s INT -k 30s 19m pnpm evals:judge 2>&1 | tee judge.log
 
       # The held-out gap line reads the newest main-set report, which must be
@@ -223,6 +226,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
         shell: bash
+        env:
+          # A ticket takes 18 s on average and may try three agent models: two at a time stay
+          # under the 20 requests a minute even then.
+          GROUNDTRUTH_EVAL_CONCURRENCY: '2'
         run: timeout -s INT -k 30s 29m pnpm evals:triage 2>&1 | tee triage.log
 
       # The downloaded reports go back out before the upload and the gates, so

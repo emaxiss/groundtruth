@@ -22,7 +22,7 @@ from harness.dataset import CASES, HELDOUT_CASES, TRIAGE_TICKETS
 # The shared assertions live outside the test modules; keep pytest's detailed failure output for them.
 pytest.register_assert_rewrite("harness.checks")
 
-pytest_plugins = ["harness.reporting"]
+pytest_plugins = ["harness.reporting", "harness.parallel"]
 
 
 @pytest.fixture(scope="session")

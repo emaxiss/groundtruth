@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import Any
 
@@ -31,12 +32,29 @@ UNAVAILABLE_STATUSES = (502, 503, 504)
 DELAY_S = float(os.environ.get("GROUNDTRUTH_EVAL_DELAY_MS", "0")) / 1000
 RETRY_BACKOFF_S = (5.0, 15.0, 30.0)
 
+_turn = threading.Lock()
+_queued = threading.local()
+
+
+def queued_s() -> float:
+    """How long this thread has waited for the requests of other cases to take their turn."""
+    seconds: float = getattr(_queued, "seconds", 0.0)
+    return seconds
+
+
+def _take_turn() -> None:
+    # The delay is slept inside the lock, so it separates the requests of all cases in flight.
+    asked = time.perf_counter()
+    with _turn:
+        _queued.seconds = queued_s() + time.perf_counter() - asked
+        time.sleep(DELAY_S)
+
 
 def post_json(client: httpx.Client, endpoint: str, payload: dict[str, Any], case_id: str) -> httpx.Response:
     """POST one case, retrying throttles and provider outages before reporting them as outcomes."""
     for attempt, backoff in enumerate((*RETRY_BACKOFF_S, None)):
         if DELAY_S:
-            time.sleep(DELAY_S)
+            _take_turn()
         try:
             res = client.post(f"/api/{endpoint}", json=payload)
         except httpx.TimeoutException as e:

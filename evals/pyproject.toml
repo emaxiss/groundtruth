@@ -5,6 +5,7 @@ addopts = "-ra --strict-markers"
 # pytest-asyncio arrives with DeepEval; set the scope it will default to, so runs stay quiet.
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+  "concurrent: may run beside other cases, GROUNDTRUTH_EVAL_CONCURRENCY at a time; its own fixtures must need no cleanup",
   "judge: scored by an LLM judge; noisier and needs a model, excluded from the CI gate with -m 'not judge'",
   "heldout: reworded cases the prompt is never tuned against; live only, excluded from the CI gate with -m 'not heldout'",
   "triage: labelled tickets measured as a classifier; live only, excluded from the CI gate with -m 'not triage'",
@@ -42,7 +43,7 @@ follow_imports = "skip"
 [tool.coverage.run]
 source = ["harness"]
 # A pytest plugin's hooks only run inside a session; every tier run exercises it.
-omit = ["harness/reporting.py"]
+omit = ["harness/reporting.py", "harness/parallel.py"]
 
 [tool.coverage.report]
 fail_under = 85
