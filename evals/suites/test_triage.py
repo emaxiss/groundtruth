@@ -22,7 +22,7 @@ from harness.dataset import Case
 from harness.http import post
 from harness.replies import claims
 
-pytestmark = pytest.mark.triage
+pytestmark = [pytest.mark.triage, pytest.mark.concurrent]
 
 FAKE_MODE_REASON = "triage metrics need a live model: the fake model classifies by keyword"
 

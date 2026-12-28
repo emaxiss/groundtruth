@@ -22,6 +22,14 @@ def repeats() -> int:
     return max(1, int(os.environ.get("GROUNDTRUTH_EVAL_REPEATS", "1")))
 
 
+def concurrency() -> int:
+    """How many cases of the judge and triage tiers run at once. 1, the default, runs them one after another."""
+    value = os.environ.get("GROUNDTRUTH_EVAL_CONCURRENCY", "").strip() or "1"
+    if not value.isdecimal() or int(value) < 1:
+        raise pytest.UsageError(f"GROUNDTRUTH_EVAL_CONCURRENCY must be a whole number of at least 1, not {value!r}")
+    return int(value)
+
+
 def selected(cases: list[Case]) -> list[Case]:
     """The cases named in GROUNDTRUTH_EVAL_CASES, comma separated and matched by whole id; all of them when unset."""
     names = {name.strip() for name in os.environ.get("GROUNDTRUTH_EVAL_CASES", "").split(",") if name.strip()}

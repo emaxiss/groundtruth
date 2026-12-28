@@ -4,17 +4,19 @@ scripts. Nowhere else."""
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
-import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
+from child import run_child
 
-from harness.dataset import HELDOUT_CASES, TRIAGE_TICKETS
+from harness.dataset import DATASET, HELDOUT_CASES, TRIAGE_TICKETS
+from harness.judge import load_goldens
 from harness.regression import ATTEMPTS, MAX_CASES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,12 +42,9 @@ def case_id(test_id: str) -> str | None:
 def collected(script: str, results: Path, **env: str) -> list[str]:
     """The test ids a package.json script selects, by asking pytest to collect them."""
     args = shlex.split(SCRIPTS[script])[1:]
-    out = subprocess.run(
+    out = run_child(
         [sys.executable, *args, "--collect-only", "-q", "-p", "no:cacheprovider"],
         cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
         env={**os.environ, "GROUNDTRUTH_RESULTS_DIR": str(results), **env},
     )
     assert out.returncode == 0, out.stdout + out.stderr
@@ -144,9 +143,7 @@ def condition(block: str) -> str:
 def run_step(name: str, cwd: Path, **env: str) -> None:
     """Run one step of the weekly run as GitHub does: bash -e."""
     script = textwrap.dedent(step("live-evals.yml", name).split("run: |\n", 1)[1])
-    out = subprocess.run(
-        ["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True, env={**os.environ, **env}
-    )
+    out = run_child(["bash", "-e", "-c", script], cwd=cwd, env={**os.environ, **env})
     assert out.returncode == 0, out.stderr
 
 
@@ -250,6 +247,26 @@ def test_the_weekly_job_outlasts_all_its_tiers() -> None:
     # The held-out tier has 18 s a case and has used 10 or 11 of them.
     [inner] = re.findall(r"timeout -s INT -k 30s (\d+)m", tiers["Triage classification"])
     assert int(inner) * 60 >= len(TRIAGE_TICKETS) * 18
+
+
+# Measured on 2026-12-28: a judge case took 105 to 241 s, a ticket 1722 / 94 s on average.
+def test_the_weekly_concurrency_fits_the_request_limit_and_the_time_limits() -> None:
+    def setting(name: str) -> tuple[int, int]:
+        block = runs(step("live-evals.yml", name))
+        [workers] = re.findall(r"GROUNDTRUTH_EVAL_CONCURRENCY: '(\d+)'", block)
+        [limit] = re.findall(r"timeout -s INT -k 30s (\d+)m", block)
+        return int(workers), int(limit) * 60
+
+    agent_models, judge_calls, requests_a_minute = 3, 3, 20
+    cases = len(load_goldens(DATASET))
+    workers, limit = setting("Judge tier")
+    assert workers * (agent_models + judge_calls) < requests_a_minute
+    assert math.ceil(cases / workers) * 241 < limit
+
+    ticket_s = 1722 / 94
+    workers, limit = setting("Triage classification")
+    assert workers * 60 / ticket_s * agent_models < requests_a_minute
+    assert len(TRIAGE_TICKETS) * ticket_s / workers < limit
 
 
 # The weekly gate asks whether a case fails, not whether a change caused it.

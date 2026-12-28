@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
+
+from child import run_child
 
 from harness.dataset import EVALS_DIR
 
 
 def spread(results: Path) -> str:
     script = EVALS_DIR / "tools" / "judge_spread.py"
-    out = subprocess.run([sys.executable, str(script), "--dir", str(results)], capture_output=True, text=True)
+    out = run_child([sys.executable, str(script), "--dir", str(results)])
     assert out.returncode == 0, out.stderr
     return out.stdout
 

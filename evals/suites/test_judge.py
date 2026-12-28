@@ -30,12 +30,13 @@ from harness.judge import (
 )
 from harness.text import normalize
 
-pytestmark = pytest.mark.judge
+pytestmark = [pytest.mark.judge, pytest.mark.concurrent]
 
 dataset = EvaluationDataset(goldens=load_goldens(DATASET))
 
 
-@pytest.fixture(scope="session")
+# One per case: the judge remembers which model served it, and cases run side by side.
+@pytest.fixture
 def judge() -> OpenRouterJudge:
     return OpenRouterJudge(JudgeConfig.from_env())
 

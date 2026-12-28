@@ -17,6 +17,7 @@ harness/          The harness as a package
   replies.py      What a triage reply may not claim: an action, or a time the docs do not state
   regression.py   The pull request gate: which new failures to ask again, and what the answers settle
   reporting.py    pytest plugin: one outcome per case, report written at session end
+  parallel.py     pytest plugin: runs the judge and triage cases a few at a time
   checks.py       The deterministic assertions, shared by the main and held-out tiers
   judge.py        DeepEval judge model, metrics, rubric, and goldens loader
 suites/           test_deterministic.py (CI gate), test_heldout.py, test_triage.py, test_judge.py,
@@ -101,7 +102,11 @@ GROUNDTRUTH_EVAL_CASES=edge-002 pnpm evals:cases   # only the named main-set cas
 
 Against a live provider, set `GROUNDTRUTH_EVAL_DELAY_MS` to space the requests; `3500` keeps a run under the free tier's per-minute ceiling. A 429 is retried with backoff (or the `Retry-After` value) up to three times, then raised as `RateLimited`, a distinct outcome from a failed assertion. A daily-cap 429 is raised immediately since waiting would not clear it. A client read timeout, or a 502, 503, or 504 (every model in the app's routing list failed upstream or timed out) is retried the same way, then raised as `ProviderUnavailable` and recorded as `unavailable`.
 
-When three case runs are throttled or unavailable with nothing scored in between, the provider is down and the tier stops. A hanging provider costs 264 seconds per case, so three take 13 of the 19 minutes the weekly run gives the deterministic tier. The cases it never reached are recorded as `skipped` with the reason, and the report prints it on a `stopped early:` line. This holds for the deterministic, held-out, triage, and judge tiers. A case the judge could not score neither counts nor resets the count. With `GROUNDTRUTH_EVAL_REPEATS` each attempt is one run, and the three must cover at least two cases, so one case the provider always drops does not stop the tier.
+`GROUNDTRUTH_EVAL_CONCURRENCY` sets how many cases of the judge and triage tiers run at once. The default is 1, one after another; anything but a whole number of at least 1 stops the run. The other tiers, the judge agreement sets, and a run that mixes them in always go one at a time. The delay above separates the requests to the app of all cases together. Judge calls are not delayed, so the setting is also what keeps them under the per-minute ceiling. The report gives each case its own working time, without its wait for the requests of other cases, and lists the cases in the order they finished.
+
+When three case runs are throttled or unavailable with nothing scored in between, the provider is down and the tier stops. A hanging provider costs 264 seconds per case, so three take 13 of the 19 minutes the weekly run gives the deterministic tier. The cases it never reached are recorded as `skipped` with the reason, and the report prints it on a `stopped early:` line. This holds for the deterministic, held-out, triage, and judge tiers. A case the judge could not score neither counts nor resets the count. With `GROUNDTRUTH_EVAL_REPEATS` each attempt is one run, and the three must cover at least two cases, so one case the provider always drops does not stop the tier. With several cases in flight, "in a row" means in the order they finished. No new case starts, and the ones still running are recorded as not run.
+
+A run cut off by a time limit or Ctrl-C reports every case that finished, records the rest as not run, and exits without waiting for the cases in flight.
 
 ```bash
 GROUNDTRUTH_APP_URL=http://localhost:3000 GROUNDTRUTH_EVAL_DELAY_MS=3500 pnpm evals:deterministic
@@ -126,7 +131,7 @@ Two metrics, both in `harness/judge.py`:
 
 The correctness rubric anchors at 10 (every reference fact present), 7 to 9 (a secondary fact missing), 3 to 6 (a figure wrong or the verdict hedged), and 0 to 2 (verdict contradicted); DeepEval reports it normalised to `[0, 1]`. The dataset is loaded as DeepEval goldens (`load_goldens`), each case's answer is fetched from the running app and wrapped in an `LLMTestCase`, and every metric that applies is scored at once. Scores are recorded into the run report whether or not the assertion held.
 
-The judge model is `OpenRouterJudge`, a `DeepEvalBaseLLM` subclass: JSON mode on every call, the schema DeepEval passes to `generate()` validated locally, the same `:free` rule as the app, and the served model recorded. An answer that does not fit the metric's schema is asked for once more. A judge that still cannot produce a score, times out, or cannot be reached is recorded as `skipped` with the error, not as a low score, and the summary line counts skipped cases; a rate-limited judge is `rate_limited`. DeepEval's per-attempt budget is raised to 300 seconds in `conftest.py` because free judge models are slow; a run took about 5 minutes on Muse Ember. The current judge takes about four minutes a case and timed out on three of six on 2026-12-21, so the weekly run's 19 minutes score two or three of the twelve. The rest are counted as skipped.
+The judge model is `OpenRouterJudge`, a `DeepEvalBaseLLM` subclass: JSON mode on every call, the schema DeepEval passes to `generate()` validated locally, the same `:free` rule as the app, and the served model recorded. An answer that does not fit the metric's schema is asked for once more. A judge that still cannot produce a score, times out, or cannot be reached is recorded as `skipped` with the error, not as a low score, and the summary line counts skipped cases; a rate-limited judge is `rate_limited`. DeepEval's per-attempt budget is raised to 300 seconds in `conftest.py` because free judge models are slow; a run took about 5 minutes on Muse Ember. The current judge is slower: on 2026-12-28 a case took 105 to 241 seconds, nearly all of it waiting, and 19 minutes scored six of the twelve one at a time. The weekly run now runs three at once. Twelve cases at the slowest of those times take 16 minutes. A case makes up to six model requests when none is retried (three agent models, three judge calls) and takes longer than a minute, so three cases stay at 18 of the 20 requests a minute the account allows.
 
 ### Groundedness
 
@@ -313,7 +318,7 @@ What the numbers are worth:
 - The guidance defines severity by broken features and lost data, so it says little about abuse. The severity labels there are the weakest: five of the sixteen accept two values.
 - Sixteen per category is not how tickets arrive. Precision depends on that mix, so it would differ on a real queue.
 
-The tier is live only and report only, like the held-out set. The fake model classifies by keyword, so its scores would describe the keywords. The weekly workflow runs it last, with 29 minutes for 96 tickets.
+The tier is live only and report only, like the held-out set. The fake model classifies by keyword, so its scores would describe the keywords. The weekly workflow runs it last, two tickets at a time, with 29 minutes for 96 tickets. On 2026-12-28 a ticket took 18 seconds on average, and 94 of them used up the 29 minutes one at a time. Two at a time need about 15. Even if every ticket tried all three agent models, that would be 19.7 requests a minute.
 
 ### What a reply may claim
 

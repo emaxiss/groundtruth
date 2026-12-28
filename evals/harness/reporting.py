@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -149,6 +150,14 @@ def _failure_message(rep: pytest.TestReport) -> str | None:
     if crash is not None and crash.message:
         return str(crash.message).splitlines()[0][:300]
     return _first_line(rep.longreprtext) or "failed"
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_keyboard_interrupt() -> None:
+    # `timeout` signals the whole process group and pnpm passes its own copy on, so the same cut can arrive
+    # again while the report is being written. One is enough.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:

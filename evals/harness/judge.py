@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -157,8 +159,20 @@ class OpenRouterJudge(DeepEvalBaseLLM):  # type: ignore[misc]  # DeepEval is unt
         raise AssertionError("unreachable")
 
     async def a_generate(self, prompt: str, schema: type[BaseModel] | None = None) -> str | BaseModel:
-        # A thread, so a slow call does not hold up the other metric's calls.
-        return await asyncio.to_thread(self.generate, prompt, schema)
+        # A thread, so a slow call does not hold up the other metric's calls. A daemon thread and not
+        # asyncio.to_thread, whose threads the interpreter waits for: an interrupted run took two more
+        # minutes to exit.
+        answer: Future[str | BaseModel] = Future()
+
+        def ask() -> None:
+            answer.set_running_or_notify_cancel()
+            try:
+                answer.set_result(self.generate(prompt, schema))
+            except BaseException as e:
+                answer.set_exception(e)
+
+        threading.Thread(target=ask, daemon=True).start()
+        return await asyncio.wrap_future(answer)
 
     def _complete(self, prompt: str, follow_up: list[dict[str, str]] | None = None) -> str:
         body: dict[str, Any] = {
