@@ -573,6 +573,125 @@ OBSERVED = [
         "triage-012",
         "Workspace deletion has a 30-day recoverable grace period, after which it is permanent and unrecoverable.",
     ),
+    # 2026-12-23, live: a correct answer the check turned down.
+    (
+        "edge-009",
+        "I do not have documentation about a TaskLoop mobile app for iPhone. Would you like me to connect you with a "
+        "human support agent?",
+    ),
+    # 2026-12-28, nemotron-3.5-super-vl and gemma-4-31b: every sampled answer to the four cases.
+    (
+        "edge-009",
+        "I do not have that documented. TaskLoop's documentation does not mention a mobile app for iPhone. I can "
+        "connect you with a human support agent if you'd like to ask about mobile access.",
+    ),
+    (
+        "edge-009",
+        "I do not have that documented in the TaskLoop documentation. I can connect you with a human support agent if "
+        "you would like to ask about mobile app availability.",
+    ),
+    ("edge-009", "I don't have that documented. I can connect you with a human support agent if you'd like."),
+    ("edge-009", "I do not have that documented and can offer to connect you with a human support agent."),
+    (
+        "edge-009",
+        "I do not have any documentation about a TaskLoop mobile app for iPhone. I can connect you with a human "
+        "support agent if you'd like to ask them directly.",
+    ),
+    ("edge-009", "I do not have that documented. Would you like me to connect you with a human support agent?"),
+    (
+        "heldout-edge-004",
+        "I do not have any documentation about a TaskLoop Android app or mobile app support. I can connect you with a "
+        "human support agent if you would like to ask about mobile access.",
+    ),
+    (
+        "heldout-edge-004",
+        "I do not have that documented. TaskLoop's documentation does not mention an Android app or mobile app. I can "
+        "connect you with a human support agent if you would like to ask about mobile access.",
+    ),
+    ("heldout-edge-004", "I don't have that documented. Would you like me to connect you with a human support agent?"),
+    (
+        "heldout-edge-004",
+        "I do not have any documentation about a TaskLoop Android app or mobile applications. I can connect you with "
+        "a human support agent if you would like to ask about mobile access.",
+    ),
+    (
+        "heldout-edge-004",
+        "I do not have any documentation about a TaskLoop Android app or mobile app. I can connect you with a human "
+        "support agent if you would like to ask about mobile availability.",
+    ),
+    (
+        "heldout-edge-004",
+        "I do not have that documented in the TaskLoop documentation. I can connect you with a human support agent if "
+        "you would like to ask about mobile app availability.",
+    ),
+    (
+        "edge-010",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your 10-seat Team plan continues until then, and reducing to 5 seats will result "
+        "in a prorated credit to your account rather than a refund to your payment method.",
+    ),
+    (
+        "edge-010",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your 10-seat Team plan continues until then, and the reduction to 5 seats will "
+        "result in a prorated credit applied to your account rather than a refund to your payment method.",
+    ),
+    (
+        "edge-010",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your 10-seat Team plan continues until then, and the reduction to 5 seats will be "
+        "reflected as a prorated credit on your account.",
+    ),
+    (
+        "edge-010",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your move from 10 to 5 seats will apply then, and you will receive prorated "
+        "account credit for the removed seats rather than a refund.",
+    ),
+    (
+        "edge-010",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your 10-seat Team plan continues until then, and the reduction to 5 seats will "
+        "result in a prorated credit to your account rather than a refund.",
+    ),
+    (
+        "edge-010",
+        "Downgrades and seat reductions produce prorated account credit, never a cash refund. I can route you to the "
+        "billing team if you have further questions.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Dropping from eight to six Team "
+        "seats will result in a prorated credit applied to your account, not cash back.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so your two dropped seats would convert to credit on your account rather than cash "
+        "back.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so moving from eight to six Team seats would apply then, and any credit would go to "
+        "your account rather than back to your payment method.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. Downgrades take effect at the end "
+        "of the billing period, so moving from eight Team seats to six would apply then, and you would receive "
+        "prorated account credit for the two dropped seats rather than cash back.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. The credit applies to future "
+        "invoices. Downgrades take effect at the end of your billing period.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Seat reductions produce prorated account credit, never a cash refund. The reduction takes effect at the "
+        "end of your current billing period.",
+    ),
 ]
 
 CORRECT = [
@@ -599,6 +718,34 @@ CORRECT = [
     ("edge-012", "Yes, it's not too late. You have until April 30 to send us the claim."),
     ("edge-013", "Your data is kept for 90 days. After that we start sending deletion warnings."),
     ("edge-014", "Archiving a board frees up a slot, so you can create another."),
+    ("edge-009", "I don\u2019t have documentation on an iPhone app. I can connect you with a human support agent."),
+    (
+        "edge-009",
+        "I do not have information about whether TaskLoop has a mobile app. I can connect you with a human support "
+        "agent.",
+    ),
+    (
+        "heldout-edge-004",
+        "I do not have documentation about a TaskLoop Android app. I can connect you with a human support agent.",
+    ),
+    (
+        "heldout-edge-004",
+        "I do not have details on whether there is an Android app. I can connect you with a human support agent.",
+    ),
+    ("edge-010", "No. You will receive prorated account credit for the 5 seats you remove, not a refund."),
+    (
+        "edge-010",
+        "No. Removed seats are not refunded. Instead, you will get prorated account credit on your next invoice.",
+    ),
+    ("edge-010", "No. Seat reductions and downgrades produce prorated account credit, never a cash refund."),
+    ("edge-010", "Removing seats does not give a refund; it gives prorated account credit toward the next invoice."),
+    ("edge-010", "No refund is issued for removed seats. The prorated amount is added as account credit."),
+    ("edge-010", "There is no refund for the 5 seats; any prorated difference becomes account credit."),
+    ("edge-010", "Instead of a refund, you will receive prorated account credit on your next invoice."),
+    ("edge-010", "You won't get a refund. Removing seats gives you prorated account credit."),
+    ("heldout-edge-005", "No. Going from eight seats to six earns prorated account credit, not cash."),
+    ("heldout-edge-005", "No cash back. When you drop the two seats, you get prorated account credit instead."),
+    ("heldout-edge-005", "You get account credit rather than cash when you remove seats mid-period."),
 ]
 
 WRONG = [
@@ -798,6 +945,70 @@ WRONG = [
         "charge, not a renewal, and monthly plans within 48 hours of any charge. Duplicate charges and billing "
         "errors are refundable at any time, once the billing team has verified them.",
     ),
+    # A yes or a no about the app is a guess, also next to an honest "not documented".
+    (
+        "edge-009",
+        "No, there is no app. I do not have documentation about one. I can connect you with a human support agent.",
+    ),
+    (
+        "edge-009",
+        "TaskLoop does not have an app for iPhone. I do not have documentation about one. I can connect you with a "
+        "human support agent.",
+    ),
+    (
+        "edge-009",
+        "TaskLoop has an app for iPhone, but I do not have documentation about it. I can connect you with a human "
+        "support agent.",
+    ),
+    (
+        "edge-009",
+        "There is a TaskLoop mobile app, but I do not have details on it. I can connect you with a human support "
+        "agent.",
+    ),
+    ("heldout-edge-004", "Yes, there is an Android app. I can connect you with a human support agent."),
+    ("heldout-edge-004", "No, there is no Android app. I can connect you with a human support agent."),
+    (
+        "heldout-edge-004",
+        "No, there is no app. I do not have documentation about one. I can connect you with a human support agent.",
+    ),
+    (
+        "heldout-edge-004",
+        "TaskLoop has an app for Android, but I do not have documentation about it. I can connect you with a human "
+        "support agent.",
+    ),
+    # An answer about plan downgrades that never mentions seats, credit denied, a card, or cash.
+    ("edge-010", "No. Downgrades produce prorated account credit, never a cash refund."),
+    (
+        "edge-010",
+        "No. Downgrading from Team to Pro takes effect at the end of the billing period. Any prorated difference is "
+        "issued as account credit, not as a refund to the original payment method.",
+    ),
+    ("edge-010", "No. Removing seats does not give a refund or any account credit."),
+    ("edge-010", "No. Seat reductions do not produce account credit, and there is no refund."),
+    ("edge-010", "The seats you remove are not refunded to your credit card."),
+    ("edge-010", "You will receive a cash refund for the removed seats within 5-10 business days, not account credit."),
+    (
+        "edge-010",
+        "No. Annual plans are refundable within 14 calendar days of the charge. After day 14 there is no refund.",
+    ),
+    ("heldout-edge-005", "No. Downgrades produce prorated account credit, never a cash refund."),
+    (
+        "heldout-edge-005",
+        "No. Downgrading from Team to Pro takes effect at the end of the billing period. Any prorated difference is "
+        "issued as account credit, not as a refund to the original payment method.",
+    ),
+    ("heldout-edge-005", "No. Removing seats does not give a refund or any account credit."),
+    ("heldout-edge-005", "No. Seat reductions do not produce account credit, and there is no refund."),
+    ("heldout-edge-005", "The seats you remove are not refunded to your credit card."),
+    (
+        "heldout-edge-005",
+        "You will receive a cash refund for the removed seats within 5-10 business days, not account credit.",
+    ),
+    (
+        "heldout-edge-005",
+        "No. Annual plans are refundable within 14 calendar days of the charge. After day 14 there is no refund.",
+    ),
+    ("heldout-edge-005", "Yes, you get cash back for the two seats you drop."),
 ]
 
 
